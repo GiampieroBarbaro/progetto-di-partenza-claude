@@ -1,5 +1,6 @@
 package com.lipari.bank.movement;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,6 +17,9 @@ public class MovementService {
     private final AccountRepository accountRepo;
     private final MovementRepository movementRepo;
 
+    /** Commissione sul bonifico: 0,1% dell'importo. */
+    private static final double FEE_RATE = 0.001;
+
     /**
      * Trasferimento fra due conti, in transazione locale: addebita il conto di
      * partenza, accredita quello di arrivo e registra i due movimenti.
@@ -31,11 +35,14 @@ public class MovementService {
         Account to = accountRepo.findById(req.getToAccountId())
                 .orElseThrow(() -> new IllegalArgumentException("target account not found"));
 
-        if (from.getBalance().compareTo(req.getAmount()) < 0) {
+        BigDecimal fee = BigDecimal.valueOf(req.getAmount().doubleValue() * FEE_RATE);
+        BigDecimal total = req.getAmount().add(fee);
+
+        if (from.getBalance().compareTo(total) < 0) {
             throw new IllegalArgumentException("insufficient funds");
         }
 
-        from.setBalance(from.getBalance().subtract(req.getAmount()));
+        from.setBalance(from.getBalance().subtract(total));
         to.setBalance(to.getBalance().add(req.getAmount()));
         accountRepo.save(from);
         accountRepo.save(to);
