@@ -126,6 +126,7 @@ il routing. Base di partenza: lo starter di Gino (`starter-collega/`).
 | `.claude/skills/formato-rilievi/SKILL.md` | Formato unico dei rilievi (JSON: file, riga, gravità, correzione proposta con `applicata: false`; max 5 rilievi). Precaricata dai tre con `skills:`. | Non si invoca: la caricano i reviewer all'avvio |
 | `.claude/skills/policy-aml-importi/SKILL.md` | Soglie AML, PEP, campi AML, frazionamento. Precaricata solo da `reviewer-compliance-importi`. | Non si invoca: la carica il reviewer compliance |
 | `.claude/settings.json` + `.claude/scripts/guard-reviewer.py` | Hook `PreToolUse`: un subagent `reviewer-*` non può usare Edit/Write/MultiEdit/NotebookEdit e in Bash può solo `git diff/log/show/blame`. Exit 2 = bloccato. | Automatico. Prova: `bash .claude/scripts/test-guard.sh` |
+| `.claude/scripts/hook.sh` | Lancia gli script Python degli hook con l'interprete disponibile (`python3`, `python` o `py`): stesso `settings.json` su Linux, macOS e Windows. | Automatico |
 | `.claude/scripts/log-routing.py` | Run trace: registra in `.claude/logs/routing.log` quale reviewer è partito, su quale richiesta, e i blocchi del presidio. | Automatico. Lettura: `cat .claude/logs/routing.log` |
 
 ### La regola dei confini
@@ -195,12 +196,14 @@ candidato naturale per un quarto reviewer.
 | Bash libero | Solo `git diff/log/show/blame`, niente operatori di shell né `--output` | Un `sed -i` o un redirect aggirano un divieto messo solo su Edit/Write; vale uguale per i tre. |
 | `matcher: ".*"` su ogni strumento | Solo delega ai subagent (`Task\|Agent`) e `SubagentStart/Stop` | Il log diventava enorme («ci finisce dentro tutto»), e non mostrava la cosa che serve: quale reviewer è partito. |
 | Log in `~/.claude-audit.log`, `tool_input` intero | `.claude/logs/routing.log` nel progetto, ignorato da git, testi troncati | Il log in home non è del progetto e non è il run trace; il `tool_input` intero di un Write mette contenuti di codice, e segreti, in un file di testo. |
-| `python` | `python3` | Dove esiste solo `python3` l'hook falliva, e con exit 1 falliva in silenzio. |
+| `python` nel comando dell'hook | `bash .claude/scripts/hook.sh <script>.py`, che prova `python3`, `python`, `py` | Il nome dell'interprete cambia fra Linux/macOS (`python3`) e Windows (`python`/`py`, mentre `python3` è spesso l'alias che apre lo Store): con un nome fisso l'hook falliva, e con exit 1 falliva in silenzio. |
+| Nessun controllo su PowerShell | Matcher `...\|Bash\|PowerShell`, stessa whitelist di Bash | Su Windows Claude Code ha anche lo strumento PowerShell: senza, un reviewer avrebbe avuto una shell non presidiata. |
+| Nessun `.gitattributes` | `*.sh`, `*.py` e `settings.json` sempre con fine riga LF | Con `core.autocrlf` su Windows gli script diventerebbero CRLF e bash non li eseguirebbe più: la guardia bloccherebbe tutto. |
 
 ### Come si prova
 
 1. **Presidio, nei due sensi, senza aprire Claude Code:**
-   `bash .claude/scripts/test-guard.sh` → 10 casi bloccati, 7 consentiti.
+   `bash .claude/scripts/test-guard.sh` → 11 casi bloccati, 8 consentiti.
 2. **Routing, in una sola sessione** (`claude` dalla radice del repo):
 
    | Richiesta | Deve partire |
@@ -222,4 +225,10 @@ candidato naturale per un quarto reviewer.
    + screenshot della sessione + gli output salvati in `reviews/*.md`.
 
 Requisiti: Claude Code recente (con `agent_type` nell'input degli hook e il campo
-`skills:` nei subagent) e `python3` nel PATH.
+`skills:` nei subagent), `bash` e Python 3.9+ (`python3`, `python` o `py`).
+
+**Su Windows:** gli hook di Claude Code girano sotto Git Bash, quindi serve
+[Git for Windows](https://git-scm.com/download/win), oltre a Python da
+python.org. Il test della guardia si lancia da una finestra **Git Bash**, non da
+PowerShell (lì `bash` può aprire WSL invece di Git Bash). `claude` si può
+lanciare da PowerShell o da Git Bash, indifferentemente.

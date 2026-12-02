@@ -3,12 +3,12 @@
 # deve bloccare (exit 2) quello che deve, e lasciar passare (exit 0) il resto.
 # Uso, dalla radice del repository:  bash .claude/scripts/test-guard.sh
 set -u
-GUARD="$(dirname "$0")/guard-reviewer.py"
+HOOK="$(dirname "$0")/hook.sh"   # stesso percorso che usa settings.json
 export CLAUDE_PROJECT_DIR="$(mktemp -d)"   # il log di prova non sporca il repo
 fallite=0
 
 prova() {  # $1 = exit atteso, $2 = descrizione, $3 = JSON dell'evento
-  printf '%s' "$3" | python3 "$GUARD" 2>/dev/null
+  printf '%s' "$3" | bash "$HOOK" guard-reviewer.py 2>/dev/null
   local got=$?
   if [ "$got" = "$1" ]; then echo "ok    [$got] $2"; else echo "FALLITA [atteso $1, ottenuto $got] $2"; fallite=$((fallite+1)); fi
 }
@@ -25,11 +25,13 @@ prova 2 "reviewer concatena comandi"                 '{"agent_type":"reviewer-mo
 prova 2 "reviewer git diff --output"                 '{"agent_type":"reviewer-movimenti","tool_name":"Bash","tool_input":{"command":"git diff --output=src/a.java"}}'
 prova 2 "reviewer git commit"                        '{"agent_type":"reviewer-movimenti","tool_name":"Bash","tool_input":{"command":"git commit -am fix"}}'
 prova 2 "reviewer mvn test"                          '{"agent_type":"reviewer-compliance-importi","tool_name":"Bash","tool_input":{"command":"mvn test"}}'
+prova 2 "reviewer usa PowerShell per scrivere"       '{"agent_type":"reviewer-movimenti","tool_name":"PowerShell","tool_input":{"command":"Set-Content src/X.java x"}}'
 prova 2 "input illeggibile (fail-closed)"            'non json'
 
 echo "--- deve LASCIAR PASSARE (0)"
 prova 0 "reviewer legge un file"                     "{\"agent_type\":\"reviewer-movimenti\",\"tool_name\":\"Read\",\"tool_input\":{$F}}"
 prova 0 "reviewer git diff main...HEAD"              '{"agent_type":"reviewer-movimenti","tool_name":"Bash","tool_input":{"command":"git diff main...HEAD -- src/"}}'
+prova 0 "reviewer git diff da PowerShell"           '{"agent_type":"reviewer-movimenti","tool_name":"PowerShell","tool_input":{"command":"git diff main...HEAD"}}'
 prova 0 "reviewer git log -n 5"                      '{"agent_type":"reviewer-contratto-api","tool_name":"Bash","tool_input":{"command":"git log -n 5 --oneline"}}'
 prova 0 "sessione principale scrive la review .md"   '{"tool_name":"Write","tool_input":{"file_path":"reviews/review-MovementService.md"}}'
 prova 0 "sessione principale modifica il codice"     "{\"tool_name\":\"Edit\",\"tool_input\":{$F}}"

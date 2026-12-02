@@ -1,0 +1,5 @@
+# Gli script degli hook vanno eseguiti da bash anche su Windows:
+# con fine riga CRLF bash fallisce ("$'\r': command not found").
+*.sh text eol=lf
+*.py text eol=lf
+.claude/settings.json text eol=lf

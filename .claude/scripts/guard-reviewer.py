@@ -2,7 +2,8 @@
 """Presidio PreToolUse dei reviewer del LipariBank.
 
 Regola: un subagent il cui nome inizia con `reviewer-` non scrive nessun file e
-esegue solo i comandi git di sola lettura autorizzati. Tutto il resto della
+esegue solo i comandi git di sola lettura autorizzati, da Bash o da PowerShell
+(lo strumento shell di Claude Code su Windows). Tutto il resto della
 sessione (sessione principale, altri subagent) passa senza vincoli.
 
 Exit 0 = consentito. Exit 2 = bloccato: Claude Code annulla la chiamata e
@@ -82,12 +83,12 @@ def main() -> None:
     if strumento in STRUMENTI_DI_SCRITTURA:
         blocca(f"{agente} ha tentato {strumento}", agente, strumento)
 
-    if strumento == "Bash":
+    if strumento in ("Bash", "PowerShell"):
         comando = (evento.get("tool_input") or {}).get("command", "")
         ok, motivo = bash_consentito(comando)
         if not ok:
             blocca(motivo, agente, strumento)
-        traccia(f"CONSENTITO agent={agente} tool=Bash cmd={comando[:120]!r}")
+        traccia(f"CONSENTITO agent={agente} tool={strumento} cmd={comando[:120]!r}")
 
     sys.exit(0)
 
