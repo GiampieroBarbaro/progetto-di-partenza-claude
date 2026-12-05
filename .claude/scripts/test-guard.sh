@@ -19,6 +19,7 @@ echo "--- deve BLOCCARE (2)"
 prova 2 "reviewer-movimenti prova Edit"              "{\"agent_type\":\"reviewer-movimenti\",\"tool_name\":\"Edit\",\"tool_input\":{$F}}"
 prova 2 "reviewer-contratto-api prova Write"         "{\"agent_type\":\"reviewer-contratto-api\",\"tool_name\":\"Write\",\"tool_input\":{$F}}"
 prova 2 "reviewer-compliance-importi prova MultiEdit" "{\"agent_type\":\"reviewer-compliance-importi\",\"tool_name\":\"MultiEdit\",\"tool_input\":{$F}}"
+prova 2 "reviewer-sicurezza (G2) prova Edit"        "{\"agent_type\":\"reviewer-sicurezza\",\"tool_name\":\"Edit\",\"tool_input\":{$F}}"
 prova 2 "reviewer usa sed -i via Bash"               '{"agent_type":"reviewer-movimenti","tool_name":"Bash","tool_input":{"command":"sed -i s/a/b/ src/X.java"}}'
 prova 2 "reviewer usa redirect via Bash"             '{"agent_type":"reviewer-movimenti","tool_name":"Bash","tool_input":{"command":"git show HEAD:a.java > src/a.java"}}'
 prova 2 "reviewer concatena comandi"                 '{"agent_type":"reviewer-movimenti","tool_name":"Bash","tool_input":{"command":"git diff; rm -rf src"}}'

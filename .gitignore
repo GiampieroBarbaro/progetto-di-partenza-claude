@@ -12,3 +12,7 @@ target/
 .idea/
 .vscode/
 .DS_Store
+
+# Code Review Suite (Python)
+.venv/
+__pycache__/

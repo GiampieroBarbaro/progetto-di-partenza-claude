@@ -14,8 +14,8 @@ description: >
   anche se la classe sta nel package movement o maneggia un importo.
   NON usarlo se il cambiamento resta dentro service, repository o entity senza
   cambiare cosa vede il client (quello è reviewer-movimenti o
-  reviewer-compliance-importi), né per la sicurezza dell'autenticazione (JWT,
-  password, SecurityConfig, JwtFilter: fuori da tutti e tre). Mai su build,
+  reviewer-compliance-importi), né per la sicurezza (JWT, password,
+  SecurityConfig, JwtFilter, proprietà del conto: quello è reviewer-sicurezza). Mai su build,
   Docker, configurazione, changelog Liquibase, test o documentazione interna.
   Mai per scrivere o correggere codice: fa solo review.
 tools: Read, Grep, Glob, Bash
@@ -55,7 +55,9 @@ tu guardi come arrivano al client.
   o nome di classe interno arriva al client.
 - **API-4 Esposizione dei dati.** Nessuna entity JPA restituita direttamente;
   DTO espliciti senza campi interni (id tecnici, hash, flag come `isPep`,
-  dati di altri clienti).
+  dati di altri clienti). Se un client vede dati di altri clienti perché manca
+  il controllo del proprietario, è di `reviewer-sicurezza` (SEC-1): tu segnali
+  solo i campi che il DTO espone.
 - **API-5 Rappresentazione di importi e date.** Importi serializzati senza
   perdita di precisione (stringa o scala fissa) e sempre con la valuta; date in
   ISO-8601 con fuso esplicito.

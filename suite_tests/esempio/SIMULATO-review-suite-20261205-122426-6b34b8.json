@@ -1,0 +1,294 @@
+{
+  "run_id": "suite-20261205-122426-6b34b8",
+  "oggetto": "`src/main/java`",
+  "avvio": "2026-12-05T12:24:26+01:00",
+  "cancello": {
+    "esito": "FAIL",
+    "blocca_su": [
+      "CRITICAL",
+      "HIGH"
+    ],
+    "regola_gravita": "conservate tutte; il cancello usa la più alta"
+  },
+  "riepilogo": {
+    "per_gravita": {
+      "CRITICAL": 5,
+      "HIGH": 2,
+      "MEDIUM": 1,
+      "LOW": 0
+    },
+    "rilievi_grezzi": 9,
+    "rilievi_unici": 8,
+    "discordanti": 1,
+    "fuori_perimetro_scoperti": 1
+  },
+  "costo": {
+    "durata_s": 1.4,
+    "token_totali": 258000,
+    "token_input": 240000,
+    "token_output": 18000,
+    "token_cache_write": 0,
+    "token_cache_read": 0,
+    "usd": 0.99,
+    "usd_fonte": "SDK"
+  },
+  "tetti": {
+    "token": 2000000,
+    "usd": 6.0,
+    "secondi": 900,
+    "superato": null
+  },
+  "parallelismo": {
+    "verificato": true,
+    "dettaglio": "tutti partiti entro 0 ms; l'ultimo è partito prima che finisse il primo. Durata 1.4s contro 4.5s se fossero andati in fila."
+  },
+  "reviewer": [
+    {
+      "nome": "reviewer-movimenti",
+      "stato": "completato",
+      "motivo": null,
+      "inizio_s": 0.0,
+      "fine_s": 0.9,
+      "turni": 6,
+      "token": 51600,
+      "usd": 0.198,
+      "rilievi": 2,
+      "bloccati_dal_presidio": 0
+    },
+    {
+      "nome": "reviewer-compliance-importi",
+      "stato": "completato",
+      "motivo": null,
+      "inizio_s": 0.0,
+      "fine_s": 1.05,
+      "turni": 7,
+      "token": 60200,
+      "usd": 0.231,
+      "rilievi": 2,
+      "bloccati_dal_presidio": 0
+    },
+    {
+      "nome": "reviewer-contratto-api",
+      "stato": "completato",
+      "motivo": null,
+      "inizio_s": 0.0,
+      "fine_s": 1.2,
+      "turni": 8,
+      "token": 68800,
+      "usd": 0.264,
+      "rilievi": 2,
+      "bloccati_dal_presidio": 0
+    },
+    {
+      "nome": "reviewer-sicurezza",
+      "stato": "completato",
+      "motivo": null,
+      "inizio_s": 0.0,
+      "fine_s": 1.36,
+      "turni": 9,
+      "token": 77400,
+      "usd": 0.297,
+      "rilievi": 3,
+      "bloccati_dal_presidio": 0
+    }
+  ],
+  "rilievi": [
+    {
+      "file": "src/main/java/com/lipari/bank/movement/MovementController.java",
+      "riga": 26,
+      "gravita": "CRITICAL",
+      "discordante": true,
+      "pareri": [
+        {
+          "reviewer": "reviewer-sicurezza",
+          "id": "SEC-1",
+          "difetto": "proprietario-non-verificato",
+          "gravita": "CRITICAL",
+          "file": "src/main/java/com/lipari/bank/movement/MovementController.java",
+          "riga": 26,
+          "problema": "accountId preso dalla richiesta senza verificare che sia dell'utente autenticato",
+          "conseguenza": "conseguenza",
+          "correzione_proposta": "correzione"
+        },
+        {
+          "reviewer": "reviewer-contratto-api",
+          "id": "API-4",
+          "difetto": "proprietario-non-verificato",
+          "gravita": "HIGH",
+          "file": "src/main/java/com/lipari/bank/movement/MovementController.java",
+          "riga": 26,
+          "problema": "La lista restituisce i movimenti di qualunque accountId, anche di altri clienti",
+          "conseguenza": "conseguenza",
+          "correzione_proposta": "correzione"
+        }
+      ],
+      "segnalato_anche_da": []
+    },
+    {
+      "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+      "riga": 24,
+      "gravita": "CRITICAL",
+      "discordante": false,
+      "pareri": [
+        {
+          "reviewer": "reviewer-movimenti",
+          "id": "MOV-2",
+          "difetto": "idempotenza-mancante",
+          "gravita": "CRITICAL",
+          "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+          "riga": 24,
+          "problema": "Il trasferimento non ha una chiave idempotente",
+          "conseguenza": "conseguenza",
+          "correzione_proposta": "correzione"
+        }
+      ],
+      "segnalato_anche_da": []
+    },
+    {
+      "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+      "riga": 38,
+      "gravita": "CRITICAL",
+      "discordante": false,
+      "pareri": [
+        {
+          "reviewer": "reviewer-movimenti",
+          "id": "MOV-3",
+          "difetto": "saldo-senza-lock",
+          "gravita": "CRITICAL",
+          "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+          "riga": 38,
+          "problema": "Saldo letto, ricalcolato e salvato senza lock",
+          "conseguenza": "conseguenza",
+          "correzione_proposta": "correzione"
+        }
+      ],
+      "segnalato_anche_da": [
+        {
+          "segnalato_da": "reviewer-compliance-importi",
+          "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+          "riga": 38,
+          "reviewer_competente": "reviewer-movimenti",
+          "nota": "Aggiornamento del saldo senza protezione"
+        }
+      ]
+    },
+    {
+      "file": "src/main/java/com/lipari/bank/security/JwtService.java",
+      "riga": 13,
+      "gravita": "CRITICAL",
+      "discordante": false,
+      "pareri": [
+        {
+          "reviewer": "reviewer-sicurezza",
+          "id": "SEC-3",
+          "difetto": "segreto-in-chiaro",
+          "gravita": "CRITICAL",
+          "file": "src/main/java/com/lipari/bank/security/JwtService.java",
+          "riga": 13,
+          "problema": "Chiave di firma JWT scritta nel codice",
+          "conseguenza": "conseguenza",
+          "correzione_proposta": "correzione"
+        }
+      ],
+      "segnalato_anche_da": []
+    },
+    {
+      "file": "src/main/resources/application.yml",
+      "riga": 7,
+      "gravita": "CRITICAL",
+      "discordante": false,
+      "pareri": [
+        {
+          "reviewer": "reviewer-sicurezza",
+          "id": "SEC-4",
+          "difetto": "segreto-in-chiaro",
+          "gravita": "CRITICAL",
+          "file": "src/main/resources/application.yml",
+          "riga": 7,
+          "problema": "Password del database in chiaro",
+          "conseguenza": "conseguenza",
+          "correzione_proposta": "correzione"
+        }
+      ],
+      "segnalato_anche_da": []
+    },
+    {
+      "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+      "riga": 24,
+      "gravita": "HIGH",
+      "discordante": false,
+      "pareri": [
+        {
+          "reviewer": "reviewer-compliance-importi",
+          "id": "IMP-4",
+          "difetto": "limite-operativo-mancante",
+          "gravita": "HIGH",
+          "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+          "riga": 24,
+          "problema": "Nessun limite per operazione o giornaliero",
+          "conseguenza": "conseguenza",
+          "correzione_proposta": "correzione"
+        }
+      ],
+      "segnalato_anche_da": []
+    },
+    {
+      "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+      "riga": 39,
+      "gravita": "HIGH",
+      "discordante": false,
+      "pareri": [
+        {
+          "reviewer": "reviewer-compliance-importi",
+          "id": "IMP-3",
+          "difetto": "valuta-non-verificata",
+          "gravita": "HIGH",
+          "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+          "riga": 39,
+          "problema": "Importo sommato fra conti senza controllo della valuta",
+          "conseguenza": "conseguenza",
+          "correzione_proposta": "correzione"
+        }
+      ],
+      "segnalato_anche_da": [
+        {
+          "segnalato_da": "reviewer-movimenti",
+          "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+          "riga": 39,
+          "reviewer_competente": "reviewer-compliance-importi",
+          "nota": "Valuta dei due conti non confrontata"
+        }
+      ]
+    },
+    {
+      "file": "src/main/java/com/lipari/bank/movement/MovementController.java",
+      "riga": 21,
+      "gravita": "MEDIUM",
+      "discordante": false,
+      "pareri": [
+        {
+          "reviewer": "reviewer-contratto-api",
+          "id": "API-2",
+          "difetto": "status-code-errato",
+          "gravita": "MEDIUM",
+          "file": "src/main/java/com/lipari/bank/movement/MovementController.java",
+          "riga": 21,
+          "problema": "Il bonifico risponde 200 invece di 201",
+          "conseguenza": "conseguenza",
+          "correzione_proposta": "correzione"
+        }
+      ],
+      "segnalato_anche_da": []
+    }
+  ],
+  "fuori_perimetro_scoperti": [
+    {
+      "segnalato_da": "reviewer-movimenti",
+      "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+      "riga": 29,
+      "reviewer_competente": "reviewer-sicurezza",
+      "nota": "Nessuna verifica che fromAccountId sia dell'utente",
+      "perche": "reviewer-sicurezza non ha un rilievo su quel punto"
+    }
+  ]
+}

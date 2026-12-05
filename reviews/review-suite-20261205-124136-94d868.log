@@ -1,0 +1,11 @@
+12:41:36.880 INFO    run suite-20261205-124136-94d868 su `git diff main...feature/commissione-bonifico` | 4 reviewer | tetti: 2,000,000 token, 6.00 USD, 900s, 40 turni
+12:41:36.880 INFO    [reviewer-movimenti] partito
+12:41:36.944 INFO    [reviewer-compliance-importi] partito
+12:41:36.944 INFO    [reviewer-contratto-api] partito
+12:41:36.944 INFO    [reviewer-sicurezza] partito
+12:42:28.595 INFO    [reviewer-movimenti] fallito in 51.7s | turni 6 | token 76,133 | 0.1401 USD | uscita non interpretabile: nessun oggetto JSON nell'uscita
+12:42:36.652 INFO    [reviewer-contratto-api] completato in 59.7s | turni 11 | token 95,686 | 0.1644 USD
+12:42:37.648 INFO    [reviewer-compliance-importi] completato in 60.7s | turni 5 | token 78,221 | 0.1644 USD
+12:42:47.826 INFO    [reviewer-sicurezza] fallito in 70.9s | turni 15 | token 183,723 | 0.2054 USD | uscita non interpretabile: nessun oggetto JSON nell'uscita
+12:42:47.844 INFO    consolidamento: 8 rilievi grezzi -> 8 unici, 0 discordanti, 2 fuori perimetro scoperti
+12:42:47.879 INFO    fine run suite-20261205-124136-94d868: cancello FAIL | 71.0s | 433,763 token | 0.6743 USD | report: C:\Users\g.barbaro\OneDrive - Reply\Corsi AI\liparibank-progetto-g1-windows\progetto-di-partenza\reviews\review-suite-20261205-124136-94d868.md / .json

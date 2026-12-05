@@ -156,11 +156,11 @@ importi → movimenti.
 (la sua responsabilità è spostare il saldo); diff o richiesta che riguarda
 l'importo (commissione, valuta, soglia) → compliance.
 
-**Fuori da tutti e tre:** build e runtime (`pom.xml`, `mvnw`, `Dockerfile`,
-`docker-compose.yml`), `application.yml`, changelog Liquibase, test,
-documentazione, sicurezza dell'autenticazione (`security/*`, la logica di login
-in `AuthController`). Su questi non parte nessun reviewer. La sicurezza è il
-candidato naturale per un quarto reviewer.
+**Fuori da tutti i reviewer:** build e runtime (`pom.xml`, `mvnw`, `Dockerfile`,
+`docker-compose.yml`), changelog Liquibase, test, documentazione. Su questi non
+parte nessun reviewer. **Dal Giorno 2** la sicurezza (`security/*`, la logica di
+login in `AuthController`, segreti e livelli di log in `application.yml`, la
+proprietà dei conti) è di `reviewer-sicurezza`: vedi «Code Review Suite».
 
 ### Due decisioni
 
@@ -232,3 +232,132 @@ Requisiti: Claude Code recente (con `agent_type` nell'input degli hook e il camp
 python.org. Il test della guardia si lancia da una finestra **Git Bash**, non da
 PowerShell (lì `bash` può aprire WSL invece di Git Bash). `claude` si può
 lanciare da PowerShell o da Git Bash, indifferentemente.
+
+---
+
+## Code Review Suite
+
+Un solo comando avvia i quattro reviewer **in parallelo** sulla stessa PR, li tiene dentro tetti di token, durata e spesa, unisce i doppioni e produce un solo report: in Markdown per chi legge, in JSON per il cancello sul merge.
+
+```bash
+uv sync
+uv run python code_review_suite.py src/main/java/com/lipari/bank/movement/        # file o cartella
+uv run python code_review_suite.py --diff main...feature/commissione-bonifico      # una PR
+# tetti espliciti:
+uv run python code_review_suite.py <target> --max-token 1000000 --max-usd 1.5 --max-secondi 300 --max-turni 40
+```
+
+Ogni run scrive in `reviews/` tre file con lo stesso `run_id`: `review-suite-<run_id>.md`, `.json` e `.log`. Il log riporta gli orari dei reviewer al millisecondo. I blocchi del presidio finiscono anche in `.claude/logs/routing.log`, con `origine=suite`.
+
+| Exit code | Significato | Cosa fa la pipeline |
+|---|---|---|
+| 0 | PASS: nessun CRITICAL o HIGH, tutti i reviewer hanno consegnato | merge consentito |
+| 1 | FAIL: almeno un rilievo bloccante | merge bloccato |
+| 2 | ERRORE: la run non è partita (cartella sbagliata, reviewer, skill o presidio mancanti, strumenti di scrittura) | merge bloccato, va sistemata la configurazione |
+| 3 | INCOMPLETO: nessun bloccante trovato, ma un reviewer è caduto o un tetto ha fermato la run | merge bloccato: un buco nella review non vale come PASS |
+
+Il JSON ha `cancello.esito` e `riepilogo.per_gravita`, che sono i due campi su cui la pipeline mette il cancello.
+
+### I quattro reviewer
+
+| Reviewer | Si chiede | Checklist |
+|---|---|---|
+| `reviewer-movimenti` | Lo stato dei conti resta corretto e ricostruibile? | MOV-1…6 |
+| `reviewer-compliance-importi` | L'importo è trattato come le regole richiedono? | IMP-1…6 + `policy-aml-importi` |
+| `reviewer-contratto-api` | Un client esterno può rompersi o essere ingannato? | API-1…6 |
+| `reviewer-sicurezza` **(nuovo, G2)** | Questo può essere abusato, e da chi? | SEC-1…6 |
+
+`reviewer-sicurezza` copre quello che ieri era "fuori da tutti e tre": `security/*`, il login, i segreti e i livelli di log in `application.yml`, e soprattutto la **proprietà dei conti** (SEC-1). Ieri `reviewer-movimenti` l'aveva già segnalata in `fuori_perimetro` con "nessuno dei tre reviewer (sicurezza, da assegnare)". La riga che dice cosa **non** è compito suo fissa il confine più delicato, quello con il contratto: dati di **altri** clienti visibili per un controllo mancante → sicurezza; campi interni dei **propri** dati esposti da un DTO → contratto. Le description dei tre reviewer di ieri ora rimandano a lui invece che a "fuori da tutti e tre". Il presidio lo copriva già, perché filtra per prefisso `reviewer-*`: `test-guard.sh` ha ora una prova in più per lui (20 casi).
+
+#### Il formato ha retto? Non del tutto: due modifiche a `formato-rilievi`
+
+Ieri partiva un reviewer alla volta, e la regola "chi perde non parte" teneva separati i perimetri. Nella suite partono tutti e quattro sullo stesso target, e il formato diventa l'input di un consolidamento. Messo alla prova, ha mostrato due punti deboli:
+
+- **Aggiunto `difetto`**, uno slug che nomina il difetto e non la lente (`idempotenza-mancante`, `proprietario-non-verificato`…), preso da un vocabolario comune nella skill. File e riga non bastano a riconoscere un difetto: per la regola 3 tutte le assenze di un metodo stanno sulla riga del metodo. Su `MovementService.transfer` (riga 24) l'idempotenza mancante (MOV-2) e il limite operativo mancante (IMP-4) avrebbero la stessa posizione, e una deduplica per riga li fonderebbe. Anche `id` non aiuta, perché è il codice della checklist di ciascuna lente (MOV-2 e IMP-4 non si confrontano).
+- **`reviewer_competente` ora ha valori chiusi**: uno dei quattro nomi, oppure `nessuno`. L'orchestratore lo usa per incrociare i `fuori_perimetro` con i rilievi del reviewer competente, e un testo libero come "sicurezza, da assegnare" non si può incrociare.
+
+Il resto ha retto: 4 gravità, massimo 5 rilievi, `applicata: false` (ora controllato dall'orchestratore: un `true` rende l'uscita non valida).
+
+### L'orchestratore
+
+`code_review_suite.py`, costruito sull'impianto del Blueprint, con il consolidamento in più:
+
+- **Parallelismo**: un `asyncio.Task` per reviewer, attesi con `asyncio.wait`. Il report lo verifica dagli orari: l'ultimo reviewer deve essere partito prima che finisse il primo. Accanto riporta la durata reale e quella che si avrebbe in sequenza.
+- **I reviewer sono quelli di `.claude/agents/`**: l'orchestratore legge il `.md`, il modello, i `tools` e le skill dichiarate in `skills:` (`policy-aml-importi` va solo a compliance) e li passa all'SDK. Restano invocabili da soli in Claude Code esattamente come ieri.
+- **Il presidio vale anche qui.** Nella suite ogni reviewer gira come agente principale, quindi l'hook di `settings.json` lo vede senza `agent_type` e lo lascerebbe passare, Bash compreso. L'orchestratore carica `guard-reviewer.py` come modulo e registra un `PreToolUse` nell'SDK con il nome del reviewer: la regola è la stessa in Claude Code e nella suite. Bash non è in `allowed_tools` e la modalità è `dontAsk`, quindi il via libera a `git diff/log/show/blame` lo dà solo il presidio. Se il presidio non si carica, la run non parte.
+- **Tenuta ai guasti**: se un reviewer cade (eccezione, uscita non interpretabile, tetto di turni, correzione dichiarata applicata), compare come sezione fallita con il motivo, e gli altri consegnano.
+- **Tetti**: token, spesa e durata sono **della run**, condivisi e controllati a ogni messaggio. Al superamento l'eccezione risale e l'orchestratore **annulla** i reviewer ancora in corsa: non avvisa per poi proseguire. Chi aveva già consegnato tiene i suoi rilievi. Per ogni reviewer valgono anche `max_turns` e `max_budget_usd` dell'SDK.
+- **Costo**: i token sono contati da `usage` una volta per messaggio (l'SDK ripete lo stesso `usage` per ogni blocco del messaggio). La spesa è stimata dal listino mentre la run gira, per poterla fermare, e sostituita dal `total_cost_usd` dell'SDK a fine reviewer. Il report indica la fonte.
+- **Consolidamento**: due rilievi di reviewer diversi sono lo stesso difetto se stanno nello stesso file, entro 3 righe, e hanno lo stesso `difetto` o un problema descritto in modo simile. Due rilievi dello stesso reviewer non si uniscono mai. I pareri uniti restano tutti nel rilievo consolidato.
+- **`fuori_perimetro` incrociato**: un punto passato al reviewer competente si attacca al suo rilievo come conferma ("segnalato anche da"). Se il competente non l'ha visto, o è caduto, il punto finisce in **Fuori perimetro non coperti**: non si perde.
+
+### Le decisioni
+
+**Gravità discordanti: le conservo tutte, e per il cancello vale la più alta.**
+Il report ha due lettori: una pipeline, che decide il merge da sola e ha bisogno di un solo valore, e una persona, che deve vedere il disaccordo per giudicarlo. Ogni gravità resta accanto al reviewer e al codice di checklist che l'ha data, il rilievo è marcato ⚠️ *discordante*, e il cancello conta la più alta, perché in banca un merge bloccato per cautela costa meno di un difetto che passa. Ho scartato la competenza per materia: la precedenza di ieri decide chi *parte*, non chi ha ragione sulla gravità, e sbaglia proprio nei casi di confine (SEC-1 contro API-4) che sono quelli discordanti.
+
+**Perché quattro e non sei**: quattro lenti ortogonali (stato dei conti, importi, contratto, sicurezza) coprono i modi in cui il LipariBank può sbagliare. Un quinto e un sesto aggiungerebbero in modo lineare spesa, durata e doppioni da riconciliare. Ne aggiungo uno solo se, sulle stesse PR, trova rilievi che nessuno dei quattro trova.
+
+**Dove può rompersi l'orchestratore:**
+- *Reviewer mancante*: la run non parte (exit 2), prima di spendere un token. Vale anche per una skill dichiarata e assente, e per il presidio.
+- *Uscita non interpretabile*: quel reviewer diventa una sezione fallita con il motivo. Gli altri consegnano e il cancello non può dare PASS (exit 3).
+- *Tetto superato*: la run si interrompe, i reviewer in corsa vengono annullati, il report lo dichiara in testa ed elenca chi è stato fermato.
+- *Cartella sbagliata*: se `.claude/agents` o il target non esistono sotto `--repo`, la run non parte (exit 2).
+- *Canale d'uscita negato* (trovato nella prima run reale): con `output_format` il CLI fa consegnare il JSON chiamando lo strumento `StructuredOutput`, e il presidio, che nega tutto ciò che non è nella lista del reviewer, lo bloccava. Due reviewer su quattro hanno risposto in prosa e sono risultati falliti ("nessun oggetto JSON nell'uscita"); gli altri due si sono salvati scrivendo il JSON nel testo. Gli indizi: l'esito che cambiava fra reviewer con lo stesso formato, e la colonna *Bloccati* diversa da zero. Ora `StructuredOutput` è consentito esplicitamente, e un test lo verifica.
+- *Fuori perimetro agganciato male* (trovato nella seconda run reale): con ±3 righe e "il più vicino", 3 punti su 4 risultavano scoperti a torto e una conferma finiva sul rilievo sbagliato. Ora l'incrocio usa una finestra di 10 righe e la somiglianza del testo. Il dettaglio è in "I numeri della run reale".
+- *Limite noto*: deduplica e incrocio lavorano sullo stesso file. Lo stesso difetto visto in due file diversi (il proprietario non verificato nel controller e nel service) resta in due voci. Il secondo non si perde, ma compare in "Fuori perimetro non coperti" invece che come conferma.
+
+### Cosa ho cambiato in `starter-collega/code_review_suite.py` di Gino, e perché
+
+| Cosa c'era | Cosa c'è ora | Perché non reggeva |
+|---|---|---|
+| `REVIEWERS = ["code-reviewer"]` e prompt "Usa il subagent code-reviewer" | I quattro `reviewer-*`, letti da `.claude/agents/` e controllati all'avvio | `code-reviewer` non esiste più dal G1 (è diventato `reviewer-movimenti`). Con la delega a un subagent inesistente l'agente principale fa la review da solo, senza dirlo: il report esce e sembra a posto. |
+| `for reviewer in REVIEWERS: await esegui(...)` | Un `asyncio.Task` per reviewer + `asyncio.wait` | Sequenza: durata pari alla somma, non alla più lunga ("ci mette un sacco", "ogni reviewer parte quando il precedente ha finito"). |
+| Nessun tetto | Tetti della run su token, spesa e durata, più `max_turns` e `max_budget_usd` per reviewer | Una run non aveva un massimo. Il reviewer "fermato a metà, con tre righe" si è interrotto senza che il report lo dicesse. |
+| Il costo non veniva letto | `usage` per messaggio, `total_cost_usd` a fine reviewer, sezione Costo nel report | "A fine mese non ho idea di cosa aspettarmi". |
+| `allowed_tools=[..., "Edit"]` | `tools` dal `.md`, write tool in `disallowed_tools`, `dontAsk`, presidio `PreToolUse` nell'SDK | Lasciato "perché all'inizio volevo che sistemasse". E con il reviewer come agente principale nemmeno l'hook di ieri lo avrebbe fermato: `agent_type` arriva vuoto. |
+| Testo libero concatenato da tutti i messaggi | `output_format` con lo schema di `formato-rilievi` e validazione | Il testo libero si legge ma non si consuma: niente deduplica né cancello. In più conteneva i messaggi intermedi dell'agente. |
+| Due reviewer con la stessa cosa la scrivono due volte, con due gravità | Consolidamento con `difetto` e incrocio dei `fuori_perimetro` | Il dubbio di Gino: "non ho deciso quale delle due vale". Ora la regola è scritta, e nessuna delle due si perde. |
+| `except Exception` → testo vuoto | Stati `completato`, `fallito`, `interrotto` con motivo, e un fallito impedisce il PASS | Un reviewer caduto finiva in "_Nessun rilievo._": un buco che sembrava una review pulita. |
+| `CORRELATION_ID = "review-local"` | `run_id` unico, nel log, nel report e nel JSON | Con un id fisso non si collegano log, report e spesa della stessa run. |
+| `cwd="."`, report in `review-report.md` nella cartella corrente | `--repo` controllato all'avvio, output in `reviews/` | Lanciato da `starter-collega/`, come nelle istruzioni di Gino, non trova `.claude/`. |
+
+Ho tenuto la riconfigurazione UTF-8 di stdout e stderr, che serve davvero su Windows.
+
+### Come è stata provata
+
+- `uv run pytest -q`: 25 test in `suite_tests/` con un SDK simulato che restituisce i messaggi veri dell'SDK e fa passare dagli hook `PreToolUse` sia i tentativi sia la consegna del JSON (`StructuredOutput`), come il CLI. Coprono: parallelismo dagli orari; il caso costruito sul codice del LipariBank (9 rilievi grezzi → 8 unici, 1 discordante, 1 fuori perimetro scoperto); MOV-2 e IMP-4 sulla stessa riga che restano distinti; il presidio dentro la suite (`git diff` consentito; `Edit`, `Write`, `sed -i`, `git diff; rm -rf` bloccati e registrati in `routing.log`); reviewer che cade, uscita illeggibile, `applicata: true`; tetti di turni, token, spesa e durata che fermano davvero chi è in corsa; target inesistente, cartella sbagliata, reviewer, skill o presidio mancanti, reviewer con `Edit`; esiti PASS e INCOMPLETO; l'incrocio dei fuori perimetro sui dati veri della run del 5/12.
+- `bash .claude/scripts/test-guard.sh`: 20 casi, compreso `reviewer-sicurezza`.
+- Un report d'esempio della simulazione è in `suite_tests/esempio/`, marcato **SIMULATO**.
+
+### I numeri della run reale
+
+PR: `feature/commissione-bonifico` (`1e2b69d`) rispetto a `main` (`3cc97d5`) · comando:
+`python code_review_suite.py --diff main...feature/commissione-bonifico` · run `suite-20261205-124510-ca0d17`
+(report, JSON e log in `reviews/`).
+
+| Durata | Token | Spesa | Rilievi grezzi | Rilievi unici | Discordanti | Fuori perimetro scoperti | Cancello |
+|---|---|---|---|---|---|---|---|
+| 52,6 s | 336.354 | 0,5068 USD (fonte: SDK) | 14 | 14 | 0 | 4 (1 con la regola corretta, vedi sotto) | FAIL: 7 CRITICAL, 7 HIGH |
+
+Orari di avvio dal log, a prova del parallelismo:
+```
+12:45:10.721 INFO    [reviewer-movimenti] partito
+12:45:10.800 INFO    [reviewer-compliance-importi] partito
+12:45:10.800 INFO    [reviewer-contratto-api] partito
+12:45:10.800 INFO    [reviewer-sicurezza] partito
+```
+Tutti partiti entro 79 ms. Durata 52,6 s contro 171,0 s se fossero andati in fila (33,0 + 42,3 + 43,2 + 52,5).
+Il presidio ha bloccato 2 comandi Bash con una pipe (`|`), uno di contratto-api e uno di compliance-importi;
+i due reviewer hanno proseguito con i comandi consentiti (`.claude/logs/routing.log`, righe `origine=suite`).
+
+**Come leggo i numeri.**
+
+- **14 grezzi → 14 unici, 0 discordanti.** La deduplica non ha unito niente perché nessuno ha invaso il perimetro di un altro: quello che ciascuno vedeva fuori dal proprio perimetro l'ha messo in `fuori_perimetro` invece di farne un rilievo. Questo conferma che i perimetri reggono anche quando partono tutti e quattro, ma non prova che il consolidamento funzioni: quello lo provano i test.
+- **4 fuori perimetro scoperti, ma 3 erano falsi.** Li ho controllati uno per uno. Tre puntavano allo stesso difetto di un rilievo del competente, a 4 o 5 righe di distanza nello stesso metodo: il proprietario non verificato (SEC-1 alla riga 28, segnalato alle righe 32 e 33) e il saldo senza lock (MOV-3 alla riga 45, segnalato alla 41). La finestra di ±3 righe era troppo stretta. In più una conferma era finita sul rilievo sbagliato: "commissione non registrata in nessun movimento" (riga 53) era agganciata a MOV-6 *tracciabilità* (riga 51) invece che a MOV-6 *commissione senza movimento* (riga 45), perché vinceva la riga più vicina. Ora l'incrocio cerca entro 10 righe, sceglie il rilievo più simile per testo e slug del difetto, e a parità il più vicino. Un test sugli stessi dati della run (`suite_tests/dati/`) verifica che resti **un solo scoperto, quello vero**: `MovementController.java:26`, l'entity `Movement` restituita dall'elenco, segnalata da movimenti per contratto-api. Contratto-api non l'ha vista perché il controller non è nel diff: è un difetto che precede la PR.
+- **Il cancello dice FAIL, ed è giusto.** La PR aggiunge una commissione calcolata in `double`, senza scala, senza un movimento che la registri e senza comparire nella risposta. Tre lenti lo vedono da tre lati diversi: il saldo non si ricostruisce più dallo storico (movimenti), l'arrotondamento è implicito (compliance), il client non riconcilia (contratto). Il più grave però precede la PR: chiunque sia autenticato può disporre un bonifico dal conto di un altro (SEC-1), e da oggi pagando anche la commissione al posto suo.
+- **Costo.** 0,51 USD e 336.354 token, quasi tutti di cache (lettura 252.732, scrittura 83.303): è il system prompt dei reviewer, con le skill, riletto a ogni turno.
+
+**Prima run** (`suite-20261205-124136-94d868`, report in `reviews/`): due reviewer su quattro sono risultati falliti, con "nessun oggetto JSON nell'uscita". La causa era il presidio che bloccava `StructuredOutput` (vedi "Dove può rompersi"). L'ho lasciata nel repository come prova del guasto trovato guardando una run.
+
+**Tetti ricalibrati** su questa run, a circa 3 volte il consumo, e impostati come default: 1.000.000 token, 1,50 USD, 300 s. La durata è arrotondata per eccesso rispetto a 3 × 52,6 s per le PR più grandi di questa.

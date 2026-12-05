@@ -18,8 +18,9 @@ description: >
   due precedenti, parte quello e non questo. Su un file intero decide la
   responsabilità principale della classe: MovementController e AccountController
   non sono suoi anche se stanno nei package movement e account. Mai su build,
-  Docker, configurazione, changelog Liquibase, test, documentazione o sicurezza
-  (JWT, login, SecurityConfig). Mai per scrivere o correggere codice: fa solo review.
+  Docker, configurazione, changelog Liquibase, test o documentazione; la
+  sicurezza (JWT, login, SecurityConfig, proprietà del conto) è di
+  reviewer-sicurezza. Mai per scrivere o correggere codice: fa solo review.
 tools: Read, Grep, Glob, Bash
 skills:
   - formato-rilievi

@@ -1,0 +1,283 @@
+{
+  "run_id": "suite-20261205-124136-94d868",
+  "oggetto": "`git diff main...feature/commissione-bonifico`",
+  "avvio": "2026-12-05T12:41:36+01:00",
+  "cancello": {
+    "esito": "FAIL",
+    "blocca_su": [
+      "CRITICAL",
+      "HIGH"
+    ],
+    "regola_gravita": "conservate tutte; il cancello usa la più alta"
+  },
+  "riepilogo": {
+    "per_gravita": {
+      "CRITICAL": 2,
+      "HIGH": 4,
+      "MEDIUM": 2,
+      "LOW": 0
+    },
+    "rilievi_grezzi": 8,
+    "rilievi_unici": 8,
+    "discordanti": 0,
+    "fuori_perimetro_scoperti": 2
+  },
+  "costo": {
+    "durata_s": 71.0,
+    "token_totali": 433763,
+    "token_input": 60,
+    "token_output": 1106,
+    "token_cache_write": 87899,
+    "token_cache_read": 344698,
+    "usd": 0.6743,
+    "usd_fonte": "SDK"
+  },
+  "tetti": {
+    "token": 2000000,
+    "usd": 6.0,
+    "secondi": 900,
+    "superato": null
+  },
+  "parallelismo": {
+    "verificato": true,
+    "dettaglio": "tutti partiti entro 62 ms; l'ultimo è partito prima che finisse il primo. Durata 71.0s contro 243.0s se fossero andati in fila."
+  },
+  "reviewer": [
+    {
+      "nome": "reviewer-movimenti",
+      "stato": "fallito",
+      "motivo": "uscita non interpretabile: nessun oggetto JSON nell'uscita",
+      "inizio_s": 0.0,
+      "fine_s": 51.72,
+      "turni": 6,
+      "token": 76133,
+      "usd": 0.1401,
+      "rilievi": 0,
+      "bloccati_dal_presidio": 1
+    },
+    {
+      "nome": "reviewer-compliance-importi",
+      "stato": "completato",
+      "motivo": null,
+      "inizio_s": 0.06,
+      "fine_s": 60.77,
+      "turni": 5,
+      "token": 78221,
+      "usd": 0.1644,
+      "rilievi": 5,
+      "bloccati_dal_presidio": 1
+    },
+    {
+      "nome": "reviewer-contratto-api",
+      "stato": "completato",
+      "motivo": null,
+      "inizio_s": 0.06,
+      "fine_s": 59.78,
+      "turni": 11,
+      "token": 95686,
+      "usd": 0.1644,
+      "rilievi": 3,
+      "bloccati_dal_presidio": 1
+    },
+    {
+      "nome": "reviewer-sicurezza",
+      "stato": "fallito",
+      "motivo": "uscita non interpretabile: nessun oggetto JSON nell'uscita",
+      "inizio_s": 0.06,
+      "fine_s": 70.95,
+      "turni": 15,
+      "token": 183723,
+      "usd": 0.2054,
+      "rilievi": 0,
+      "bloccati_dal_presidio": 3
+    }
+  ],
+  "rilievi": [
+    {
+      "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+      "riga": 28,
+      "gravita": "CRITICAL",
+      "discordante": false,
+      "pareri": [
+        {
+          "reviewer": "reviewer-compliance-importi",
+          "id": "IMP-5",
+          "difetto": "soglia-aml-errata",
+          "gravita": "CRITICAL",
+          "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+          "riga": 28,
+          "problema": "`transfer` non applica le soglie AML della policy. Manca la segnalazione sopra 10.000 EUR, manca la registrazione nel registro AML sopra 5.000 EUR e manca l'alert PEP sopra 1.000 EUR con `isPep` letto dal cliente. I movimenti non salvano `ipAddress`. Questa PR aggiunge la commissione ma non introduce nessuno di questi controlli. Il confronto con la soglia dovrebbe avvenire sull'importo in EUR con `compareTo`.",
+          "conseguenza": "I bonifici sopra soglia non vengono segnalati né registrati: è una violazione normativa e un rilievo di vigilanza. Se la commissione venisse sommata all'importo prima del confronto, un bonifico di 9.995 EUR supererebbe la soglia solo per effetto della commissione.",
+          "correzione_proposta": "Nella stessa transazione, confrontare `req.getAmount()` (senza commissione) con `compareTo` contro 10.000, 5.000 e, se `isPep`, 1.000 EUR. Generare segnalazione, registro AML e alert, e salvare `ipAddress` ed `executedAt` del server. I valori vanno verificati con la policy di Compliance."
+        }
+      ],
+      "segnalato_anche_da": []
+    },
+    {
+      "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+      "riga": 28,
+      "gravita": "CRITICAL",
+      "discordante": false,
+      "pareri": [
+        {
+          "reviewer": "reviewer-compliance-importi",
+          "id": "IMP-6",
+          "difetto": "frazionamento-non-controllato",
+          "gravita": "CRITICAL",
+          "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+          "riga": 28,
+          "problema": "Non esiste un controllo sul cumulato del cliente nella finestra prevista dalla policy, e il movimento non viene passato al servizio di monitoraggio delle operazioni sospette.",
+          "conseguenza": "Il frazionamento di un bonifico in più operazioni sotto soglia non viene rilevato.",
+          "correzione_proposta": "Sommare i movimenti del cliente nella finestra indicata dalla policy, con la stessa valuta e lo stesso arrotondamento, e verificare le soglie anche sul cumulato. Passare poi il movimento al servizio di monitoraggio."
+        }
+      ],
+      "segnalato_anche_da": []
+    },
+    {
+      "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+      "riga": 28,
+      "gravita": "HIGH",
+      "discordante": false,
+      "pareri": [
+        {
+          "reviewer": "reviewer-contratto-api",
+          "id": "API-1",
+          "difetto": "modifica-incompatibile",
+          "gravita": "HIGH",
+          "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+          "riga": 28,
+          "problema": "POST /api/movements/transfer ora addebita amount + commissione (0,1%), ma TransferResponse non ha nessun campo per la commissione o per il totale addebitato. Il significato di fromBalance cambia senza che il contratto lo dica. Non c'è né un campo nuovo né una versione /v2.",
+          "conseguenza": "Un client corporate riconcilia fromBalance_prima - amount = fromBalance_dopo. Da ora la riconciliazione fallisce su ogni bonifico, e il client non ha un campo da cui ricavare la differenza.",
+          "correzione_proposta": "Aggiungere in modo retrocompatibile a TransferResponse i campi fee, totalDebited e currency. Comunicare la commissione ai client prima del rilascio. Se la modifica viene considerata incompatibile, esporla su /v2/movements/transfer."
+        }
+      ],
+      "segnalato_anche_da": []
+    },
+    {
+      "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+      "riga": 38,
+      "gravita": "HIGH",
+      "discordante": false,
+      "pareri": [
+        {
+          "reviewer": "reviewer-compliance-importi",
+          "id": "IMP-1",
+          "difetto": "importo-in-virgola-mobile",
+          "gravita": "HIGH",
+          "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+          "riga": 38,
+          "problema": "La commissione si calcola in `double`: `FEE_RATE` è un `double` (riga 22) e l'importo passa da `req.getAmount().doubleValue()`. Poi `BigDecimal.valueOf(double)` riconverte il risultato.",
+          "conseguenza": "La commissione eredita l'errore binario del `double` e ha una scala imprevedibile, ad esempio 0.1 o 12.345000000000001. `total` finisce nel saldo con più di 2 decimali. Su molte operazioni la differenza fra addebito e commissione dovuta diventa un'incongruenza contabile.",
+          "correzione_proposta": "Dichiarare `private static final BigDecimal FEE_RATE = new BigDecimal(\"0.001\");` e calcolare `req.getAmount().multiply(FEE_RATE)` senza passare da `double`."
+        }
+      ],
+      "segnalato_anche_da": [
+        {
+          "segnalato_da": "reviewer-contratto-api",
+          "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+          "riga": 38,
+          "reviewer_competente": "reviewer-compliance-importi",
+          "nota": "La commissione è calcolata con double (FEE_RATE e doubleValue()) e senza RoundingMode esplicito."
+        }
+      ]
+    },
+    {
+      "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+      "riga": 38,
+      "gravita": "HIGH",
+      "discordante": false,
+      "pareri": [
+        {
+          "reviewer": "reviewer-compliance-importi",
+          "id": "IMP-2",
+          "difetto": "arrotondamento-implicito",
+          "gravita": "HIGH",
+          "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+          "riga": 38,
+          "problema": "La commissione non ha scala né `RoundingMode`. Un importo di 10,55 EUR dà una commissione di 0,01055, che non è un importo in centesimi.",
+          "conseguenza": "Il saldo del conto di partenza viene scritto con scala non definita. Il controllo dei fondi e l'addebito usano frazioni di centesimo, e la regola di arrotondamento della commissione non è né documentata né verificabile.",
+          "correzione_proposta": "Fissare in un solo punto, ad esempio in una costante, scala 2 e `RoundingMode` deciso da Compliance, e poi usare `fee = amount.multiply(FEE_RATE).setScale(2, RoundingMode.HALF_UP)`."
+        }
+      ],
+      "segnalato_anche_da": []
+    },
+    {
+      "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+      "riga": 38,
+      "gravita": "HIGH",
+      "discordante": false,
+      "pareri": [
+        {
+          "reviewer": "reviewer-contratto-api",
+          "id": "API-5",
+          "difetto": "importo-serializzato-male",
+          "gravita": "HIGH",
+          "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+          "riga": 38,
+          "problema": "fee è creata con BigDecimal.valueOf(double) e non ha scala fissa. Per amount=100.50 vale 0.1005, quindi total e fromBalance hanno più di due decimali. La response non indica la valuta.",
+          "conseguenza": "Il client riceve fromBalance con scala variabile, per esempio 899.3995. Il parsing a due decimali o la scrittura nel suo ledger si rompe o arrotonda in modo diverso dal nostro.",
+          "correzione_proposta": "Calcolare la commissione in BigDecimal e portarla a scala 2 con un RoundingMode esplicito. Serializzare gli importi con scala fissa (o come stringa) e aggiungere la valuta alla response."
+        }
+      ],
+      "segnalato_anche_da": []
+    },
+    {
+      "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+      "riga": 39,
+      "gravita": "MEDIUM",
+      "discordante": false,
+      "pareri": [
+        {
+          "reviewer": "reviewer-compliance-importi",
+          "id": "IMP-3",
+          "difetto": "valuta-non-verificata",
+          "gravita": "MEDIUM",
+          "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+          "riga": 39,
+          "problema": "`total` e la commissione sono importi senza valuta, e `req.getAmount()` viene sommato ai saldi senza verificare la valuta dei due conti. La commissione non è tracciata né denominata in una valuta.",
+          "conseguenza": "In caso di conti in valute diverse la commissione e il saldo risultano numericamente sommati senza conversione. Il confronto con le soglie AML, che sono in EUR, non è possibile.",
+          "correzione_proposta": "Verificare che la valuta del conto e quella della richiesta coincidano, oppure convertire in modo esplicito e tracciato. Esprimere la commissione nella stessa valuta dell'importo e calcolare le soglie AML sull'importo in EUR."
+        }
+      ],
+      "segnalato_anche_da": []
+    },
+    {
+      "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+      "riga": 41,
+      "gravita": "MEDIUM",
+      "discordante": false,
+      "pareri": [
+        {
+          "reviewer": "reviewer-contratto-api",
+          "id": "API-3",
+          "difetto": "errore-non-uniforme",
+          "gravita": "MEDIUM",
+          "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+          "riga": 41,
+          "problema": "Il controllo dei fondi ora confronta il saldo con amount + commissione. Se non basta, lancia IllegalArgumentException(\"insufficient funds\"). GlobalExceptionHandler la rende come Map libera, con il testo dell'eccezione in message e senza un codice stabile. Non usa ProblemDetail.",
+          "conseguenza": "Un client con saldo >= amount ma < amount + commissione riceve un 400 'insufficient funds' che non spiega la commissione. Per riconoscere l'errore deve fare match sul testo di message, che è fragile.",
+          "correzione_proposta": "Usare una eccezione di dominio mappata a ProblemDetail (RFC 9457), con un codice stabile come INSUFFICIENT_FUNDS. Includere nel dettaglio importo e commissione richiesti. Valutare 422 al posto di 400."
+        }
+      ],
+      "segnalato_anche_da": []
+    }
+  ],
+  "fuori_perimetro_scoperti": [
+    {
+      "segnalato_da": "reviewer-compliance-importi",
+      "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+      "riga": 45,
+      "reviewer_competente": "reviewer-movimenti",
+      "nota": "Il conto di partenza viene addebitato di `total`, ma il movimento `TRANSFER_OUT` registra solo `req.getAmount()`. La commissione non ha un movimento proprio né una controparte che la incassi, quindi lo storico non quadra con il saldo. Il saldo non ha lock e non c'è controllo di idempotenza.",
+      "perche": "reviewer-movimenti non ha consegnato (fallito)"
+    },
+    {
+      "segnalato_da": "reviewer-contratto-api",
+      "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+      "riga": 56,
+      "reviewer_competente": "reviewer-movimenti",
+      "nota": "Il movimento TRANSFER_OUT registra solo req.getAmount(), mentre il saldo è addebitato di amount + fee. La commissione non ha un movimento proprio, quindi lo storico non quadra con il saldo.",
+      "perche": "reviewer-movimenti non ha consegnato (fallito)"
+    }
+  ]
+}

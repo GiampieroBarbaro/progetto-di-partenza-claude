@@ -1,0 +1,16 @@
+[project]
+name = "liparibank-code-review-suite"
+version = "0.2.0"
+description = "Code Review Suite del LipariBank: quattro reviewer in parallelo, con tetti e costo in chiaro"
+requires-python = ">=3.11"
+dependencies = [
+    # provata con 0.2.172: servono tools, hooks, permission_mode "dontAsk" e output_format
+    "claude-agent-sdk>=0.2",
+    "pyyaml>=6",     # frontmatter dei reviewer: description su più righe e skills come lista
+]
+
+[tool.uv]
+dev-dependencies = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["suite_tests"]

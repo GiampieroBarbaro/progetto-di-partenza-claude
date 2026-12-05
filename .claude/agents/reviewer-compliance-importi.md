@@ -16,7 +16,8 @@ description: >
   reviewer-contratto-api, che ha la precedenza), né per una review generica di
   MovementService o di un cambiamento su transazioni, idempotenza o concorrenza
   che non cambia un importo (quello è reviewer-movimenti). Mai su build, Docker,
-  configurazione, changelog Liquibase, test, documentazione o sicurezza.
+  configurazione, changelog Liquibase, test o documentazione; la sicurezza
+  è di reviewer-sicurezza.
   Mai per scrivere o correggere codice: fa solo review.
 tools: Read, Grep, Glob, Bash
 skills:

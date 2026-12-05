@@ -1,0 +1,456 @@
+{
+  "run_id": "suite-20261205-124510-ca0d17",
+  "oggetto": "`git diff main...feature/commissione-bonifico`",
+  "avvio": "2026-12-05T12:45:10+01:00",
+  "cancello": {
+    "esito": "FAIL",
+    "blocca_su": [
+      "CRITICAL",
+      "HIGH"
+    ],
+    "regola_gravita": "conservate tutte; il cancello usa la più alta"
+  },
+  "riepilogo": {
+    "per_gravita": {
+      "CRITICAL": 7,
+      "HIGH": 7,
+      "MEDIUM": 0,
+      "LOW": 0
+    },
+    "rilievi_grezzi": 14,
+    "rilievi_unici": 14,
+    "discordanti": 0,
+    "fuori_perimetro_scoperti": 4
+  },
+  "costo": {
+    "durata_s": 52.6,
+    "token_totali": 336354,
+    "token_input": 44,
+    "token_output": 275,
+    "token_cache_write": 83303,
+    "token_cache_read": 252732,
+    "usd": 0.5068,
+    "usd_fonte": "SDK"
+  },
+  "tetti": {
+    "token": 2000000,
+    "usd": 6.0,
+    "secondi": 900,
+    "superato": null
+  },
+  "parallelismo": {
+    "verificato": true,
+    "dettaglio": "tutti partiti entro 78 ms; l'ultimo è partito prima che finisse il primo. Durata 52.6s contro 171.0s se fossero andati in fila."
+  },
+  "reviewer": [
+    {
+      "nome": "reviewer-movimenti",
+      "stato": "completato",
+      "motivo": null,
+      "inizio_s": 0.0,
+      "fine_s": 42.27,
+      "turni": 13,
+      "token": 78882,
+      "usd": 0.1262,
+      "rilievi": 5,
+      "bloccati_dal_presidio": 0
+    },
+    {
+      "nome": "reviewer-compliance-importi",
+      "stato": "completato",
+      "motivo": null,
+      "inizio_s": 0.08,
+      "fine_s": 52.61,
+      "turni": 14,
+      "token": 103306,
+      "usd": 0.1425,
+      "rilievi": 5,
+      "bloccati_dal_presidio": 1
+    },
+    {
+      "nome": "reviewer-contratto-api",
+      "stato": "completato",
+      "motivo": null,
+      "inizio_s": 0.08,
+      "fine_s": 43.3,
+      "turni": 14,
+      "token": 77974,
+      "usd": 0.1274,
+      "rilievi": 3,
+      "bloccati_dal_presidio": 1
+    },
+    {
+      "nome": "reviewer-sicurezza",
+      "stato": "completato",
+      "motivo": null,
+      "inizio_s": 0.08,
+      "fine_s": 33.05,
+      "turni": 10,
+      "token": 76192,
+      "usd": 0.1107,
+      "rilievi": 1,
+      "bloccati_dal_presidio": 0
+    }
+  ],
+  "rilievi": [
+    {
+      "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+      "riga": 28,
+      "gravita": "CRITICAL",
+      "discordante": false,
+      "pareri": [
+        {
+          "reviewer": "reviewer-compliance-importi",
+          "id": "IMP-5",
+          "difetto": "soglia-aml-errata",
+          "gravita": "CRITICAL",
+          "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+          "riga": 28,
+          "problema": "`transfer` non applica nessuna soglia AML: né registrazione sopra 5.000 EUR, né segnalazione sopra 10.000 EUR, né alert PEP sopra 1.000 EUR. `Customer` non ha il campo `isPep` e `Movement` non ha `ipAddress`.",
+          "conseguenza": "I bonifici sopra soglia vengono eseguiti senza registrazione, segnalazione o alert: violazione della policy AML.",
+          "correzione_proposta": "Sull'importo in EUR, con `compareTo(...) > 0`: registrare nel registro AML sopra 5000, segnalare sopra 10000, generare l'alert sopra 1000 se `isPep`, letto dal cliente al momento dell'operazione. Aggiungere `isPep` a `Customer` e `ipAddress` al movimento, mantenendo `executedAt` valorizzato dal server. Soglie da verificare con la policy Compliance."
+        }
+      ],
+      "segnalato_anche_da": []
+    },
+    {
+      "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+      "riga": 28,
+      "gravita": "CRITICAL",
+      "discordante": false,
+      "pareri": [
+        {
+          "reviewer": "reviewer-compliance-importi",
+          "id": "IMP-6",
+          "difetto": "frazionamento-non-controllato",
+          "gravita": "CRITICAL",
+          "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+          "riga": 28,
+          "problema": "Nessuna verifica sul cumulato del cliente nella finestra di policy, e il movimento non viene passato al servizio di monitoraggio delle operazioni sospette.",
+          "conseguenza": "Un importo sopra soglia diviso in più bonifici sotto soglia non produce registrazioni, segnalazioni o alert.",
+          "correzione_proposta": "Sommare i movimenti in uscita di tutti i conti del cliente nella finestra prevista dalla policy Compliance (durata da confermare), applicare le soglie anche a quel cumulato e passare il movimento al servizio di monitoraggio."
+        }
+      ],
+      "segnalato_anche_da": []
+    },
+    {
+      "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+      "riga": 28,
+      "gravita": "CRITICAL",
+      "discordante": false,
+      "pareri": [
+        {
+          "reviewer": "reviewer-sicurezza",
+          "id": "SEC-1",
+          "difetto": "proprietario-non-verificato",
+          "gravita": "CRITICAL",
+          "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+          "riga": 28,
+          "problema": "transfer() carica il conto indicato da fromAccountId senza confrontarne il proprietario con l'utente autenticato. Né MovementController né il service ricevono l'identità del chiamante. Il difetto è già presente su main; la PR modifica questo metodo e aggiunge la commissione all'addebito senza introdurre il controllo.",
+          "conseguenza": "Un qualsiasi utente autenticato cambia fromAccountId e trasferisce denaro dal conto di un altro cliente verso un conto a scelta, con la commissione addebitata alla vittima. La risposta gli restituisce anche i saldi di entrambi i conti.",
+          "correzione_proposta": "Passare l'identità autenticata (Authentication) dal controller al service e, prima di leggere il saldo o modificarlo, verificare che il conto from appartenga al cliente corrispondente. In caso contrario sollevare AccessDeniedException."
+        }
+      ],
+      "segnalato_anche_da": []
+    },
+    {
+      "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+      "riga": 38,
+      "gravita": "CRITICAL",
+      "discordante": false,
+      "pareri": [
+        {
+          "reviewer": "reviewer-compliance-importi",
+          "id": "IMP-2",
+          "difetto": "arrotondamento-implicito",
+          "gravita": "CRITICAL",
+          "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+          "riga": 38,
+          "problema": "La commissione e il totale non hanno scala né RoundingMode. Con importo 10.55 la commissione è 0.01055, mentre `balance` è DECIMAL(19,2): l'arrotondamento avviene implicitamente al salvataggio, sul saldo risultante.",
+          "conseguenza": "L'addebito effettivo differisce dalla commissione calcolata. Su bonifici fino a 5,00 EUR la commissione si perde nell'arrotondamento. Il saldo restituito in `TransferResponse` può avere più di due decimali e non coincidere con quello salvato.",
+          "correzione_proposta": "Calcolare la commissione in un solo punto, con scala e modo espliciti: `req.getAmount().multiply(FEE_RATE).setScale(2, RoundingMode.HALF_UP)`, con il modo di arrotondamento e l'eventuale commissione minima confermati da Compliance. Usare questo valore per controllo fondi, addebito e registrazione."
+        }
+      ],
+      "segnalato_anche_da": [
+        {
+          "segnalato_da": "reviewer-movimenti",
+          "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+          "riga": 38,
+          "reviewer_competente": "reviewer-compliance-importi",
+          "nota": "Commissione calcolata in `double` e senza arrotondamento esplicito a 2 decimali, mentre il saldo è DECIMAL(19,2)."
+        },
+        {
+          "segnalato_da": "reviewer-contratto-api",
+          "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+          "riga": 38,
+          "reviewer_competente": "reviewer-compliance-importi",
+          "nota": "Commissione calcolata in `double` (`doubleValue() * FEE_RATE`), senza `RoundingMode`."
+        },
+        {
+          "segnalato_da": "reviewer-sicurezza",
+          "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+          "riga": 38,
+          "reviewer_competente": "reviewer-compliance-importi",
+          "nota": "Commissione calcolata in double (FEE_RATE e doubleValue()), senza scala né RoundingMode espliciti."
+        }
+      ]
+    },
+    {
+      "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+      "riga": 45,
+      "gravita": "CRITICAL",
+      "discordante": false,
+      "pareri": [
+        {
+          "reviewer": "reviewer-movimenti",
+          "id": "MOV-6",
+          "difetto": "commissione-senza-movimento",
+          "gravita": "CRITICAL",
+          "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+          "riga": 45,
+          "problema": "Il saldo di origine viene ridotto di `total` (importo più commissione), ma il movimento `TRANSFER_OUT` registra solo `req.getAmount()`. La commissione non ha un movimento proprio e non viene accreditata a nessun conto.",
+          "conseguenza": "Su un bonifico di 1000,00 il saldo scende di 1001,00 e lo storico ne spiega 1000,00. Il saldo non è più ricostruibile dai movimenti, e la commissione non risulta né stornabile né quadrabile.",
+          "correzione_proposta": "Nella stessa transazione, registrare un movimento distinto di tipo `FEE` sul conto di origine, con l'importo della commissione già arrotondato (lo stesso usato per il saldo), e accreditarlo su un conto commissioni con il relativo movimento. `type` è VARCHAR(16): il nuovo codice deve rientrarci."
+        }
+      ],
+      "segnalato_anche_da": [
+        {
+          "segnalato_da": "reviewer-contratto-api",
+          "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+          "riga": 45,
+          "reviewer_competente": "reviewer-movimenti",
+          "nota": "La commissione è addebitata ma non accreditata ad alcun conto né registrata come movimento."
+        },
+        {
+          "segnalato_da": "reviewer-sicurezza",
+          "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+          "riga": 45,
+          "reviewer_competente": "reviewer-movimenti",
+          "nota": "Il conto di partenza è addebitato di total, ma i movimenti registrano solo amount: la commissione non ha un movimento né un conto che la riceve."
+        }
+      ]
+    },
+    {
+      "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+      "riga": 45,
+      "gravita": "CRITICAL",
+      "discordante": false,
+      "pareri": [
+        {
+          "reviewer": "reviewer-movimenti",
+          "id": "MOV-3",
+          "difetto": "saldo-senza-lock",
+          "gravita": "CRITICAL",
+          "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+          "riga": 45,
+          "problema": "I saldi vengono letti con `findById`, ricalcolati in memoria e salvati senza `@Version`, lock pessimistico o update condizionato. Il difetto precede il diff, e la commissione passa dallo stesso percorso.",
+          "conseguenza": "Due bonifici concorrenti dallo stesso conto superano entrambi il controllo fondi e il secondo salvataggio sovrascrive il primo. Restano quattro movimenti, ma sul conto di origine è addebitato un solo bonifico: si crea denaro.",
+          "correzione_proposta": "Aggiungere `@Version` su `Account` (con la relativa colonna Liquibase) e ritentare sul conflitto, oppure leggere i due conti con `PESSIMISTIC_WRITE` in ordine di id per evitare deadlock."
+        }
+      ],
+      "segnalato_anche_da": []
+    },
+    {
+      "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+      "riga": 46,
+      "gravita": "CRITICAL",
+      "discordante": false,
+      "pareri": [
+        {
+          "reviewer": "reviewer-compliance-importi",
+          "id": "IMP-3",
+          "difetto": "valuta-non-verificata",
+          "gravita": "CRITICAL",
+          "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+          "riga": 46,
+          "problema": "`from.getCurrency()` e `to.getCurrency()` non vengono confrontate. `TransferRequest` e `Movement` non portano la valuta dell'importo.",
+          "conseguenza": "Fra conti in valute diverse, lo stesso numero viene addebitato in una valuta e accreditato nell'altra, creando o distruggendo denaro. Anche la commissione resta senza valuta.",
+          "correzione_proposta": "Aggiungere la valuta alla richiesta e al movimento. Rifiutare il bonifico se le valute non coincidono, oppure applicare una conversione esplicita con tasso registrato."
+        }
+      ],
+      "segnalato_anche_da": []
+    },
+    {
+      "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+      "riga": 28,
+      "gravita": "HIGH",
+      "discordante": false,
+      "pareri": [
+        {
+          "reviewer": "reviewer-movimenti",
+          "id": "MOV-2",
+          "difetto": "idempotenza-mancante",
+          "gravita": "HIGH",
+          "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+          "riga": 28,
+          "problema": "`transfer` non riceve né persiste una chiave idempotente con vincolo di unicità.",
+          "conseguenza": "Un nuovo tentativo del client dopo un timeout esegue un secondo bonifico e addebita una seconda commissione.",
+          "correzione_proposta": "Accettare una chiave idempotente nella richiesta, persisterla con vincolo di unicità nella stessa transazione e, se è già presente, restituire l'esito originale senza nuovi movimenti."
+        }
+      ],
+      "segnalato_anche_da": []
+    },
+    {
+      "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+      "riga": 33,
+      "gravita": "HIGH",
+      "discordante": false,
+      "pareri": [
+        {
+          "reviewer": "reviewer-movimenti",
+          "id": "MOV-4",
+          "difetto": "stato-conto-non-verificato",
+          "gravita": "HIGH",
+          "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+          "riga": 33,
+          "problema": "Dopo il caricamento di `from` e `to` non viene controllato `Account.status`.",
+          "conseguenza": "Un conto chiuso o bloccato può essere addebitato (importo più commissione) o accreditato.",
+          "correzione_proposta": "Prima di qualsiasi scrittura, rifiutare il bonifico se `from` o `to` non hanno `status` uguale a `ACTIVE`."
+        }
+      ],
+      "segnalato_anche_da": []
+    },
+    {
+      "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+      "riga": 38,
+      "gravita": "HIGH",
+      "discordante": false,
+      "pareri": [
+        {
+          "reviewer": "reviewer-compliance-importi",
+          "id": "IMP-1",
+          "difetto": "importo-in-virgola-mobile",
+          "gravita": "HIGH",
+          "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+          "riga": 38,
+          "problema": "La commissione è calcolata in `double`: `req.getAmount().doubleValue() * FEE_RATE`, con `FEE_RATE` dichiarato `double` alla riga 21. `BigDecimal.valueOf` applicato dopo non recupera la precisione persa.",
+          "conseguenza": "La commissione può contenere residui binari o perdere cifre su importi grandi; nei casi al limite del mezzo centesimo l'addebito può differire di un centesimo.",
+          "correzione_proposta": "Dichiarare `private static final BigDecimal FEE_RATE = new BigDecimal(\"0.001\");` e calcolare con `req.getAmount().multiply(FEE_RATE)`, seguito dall'arrotondamento esplicito."
+        }
+      ],
+      "segnalato_anche_da": []
+    },
+    {
+      "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+      "riga": 45,
+      "gravita": "HIGH",
+      "discordante": false,
+      "pareri": [
+        {
+          "reviewer": "reviewer-contratto-api",
+          "id": "API-1",
+          "difetto": "modifica-incompatibile",
+          "gravita": "HIGH",
+          "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+          "riga": 45,
+          "problema": "Sulla stessa route `POST /api/movements/transfer`, con la stessa request, l'addebito passa da `amount` ad `amount` più lo 0,1%. Cambiano il significato di `amount` e il valore di `fromBalance`, senza nuova versione. `TransferIT` si aspetta ancora `fromBalance` 900.00 per un bonifico di 100.00.",
+          "conseguenza": "Un client corporate che calcola il saldo atteso come saldo meno `amount` non riconcilia più. Un client che trasferisce l'intero saldo, prima accettato, ora riceve 400 `insufficient funds` senza sapere che il motivo è la commissione.",
+          "correzione_proposta": "Introdurre la commissione in `/v2`, oppure concordarla e documentarla con i client prima del rilascio. Nel rifiuto per fondi insufficienti restituire un codice stabile e indicare che il totale richiesto include la commissione. Aggiornare `TransferIT`."
+        }
+      ],
+      "segnalato_anche_da": []
+    },
+    {
+      "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+      "riga": 51,
+      "gravita": "HIGH",
+      "discordante": false,
+      "pareri": [
+        {
+          "reviewer": "reviewer-movimenti",
+          "id": "MOV-6",
+          "difetto": "tracciabilita-mancante",
+          "gravita": "HIGH",
+          "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+          "riga": 51,
+          "problema": "I movimenti non portano `correlationId` né `userId`: i campi non esistono in `Movement` né nella tabella `movement`.",
+          "conseguenza": "Dallo storico non si risale a chi ha disposto il bonifico, né si legano in modo certo `TRANSFER_OUT`, `TRANSFER_IN` e commissione alla stessa richiesta.",
+          "correzione_proposta": "Aggiungere `correlationId` e `userId` a `Movement` con un nuovo changeset Liquibase e valorizzarli su tutti i movimenti dell'operazione, prendendoli dal filtro di correlazione e dal contesto di sicurezza."
+        }
+      ],
+      "segnalato_anche_da": [
+        {
+          "segnalato_da": "reviewer-compliance-importi",
+          "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+          "riga": 53,
+          "reviewer_competente": "reviewer-movimenti",
+          "nota": "La commissione è addebitata ma non registrata in nessun movimento né accreditata a un conto: il movimento TRANSFER_OUT riporta solo l'importo."
+        }
+      ]
+    },
+    {
+      "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+      "riga": 53,
+      "gravita": "HIGH",
+      "discordante": false,
+      "pareri": [
+        {
+          "reviewer": "reviewer-contratto-api",
+          "id": "API-1",
+          "difetto": "commissione-non-esposta",
+          "gravita": "HIGH",
+          "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+          "riga": 53,
+          "problema": "La commissione addebitata non compare né in `TransferResponse` né nei movimenti: `TRANSFER_OUT` riporta solo `req.getAmount()`, mentre il saldo scende di `total`.",
+          "conseguenza": "Il client non viene a sapere quanto ha pagato di commissione. La somma dei movimenti letti da `GET /api/movements` non spiega il saldo, e la riconciliazione dell'estratto conto fallisce.",
+          "correzione_proposta": "Aggiungere a `TransferResponse` il campo `fee`, con la valuta, e rendere visibile la commissione nello storico. Un movimento con un nuovo valore di `type`, per esempio `FEE`, è un nuovo valore in response e va pubblicato in `/v2`."
+        }
+      ],
+      "segnalato_anche_da": []
+    },
+    {
+      "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+      "riga": 68,
+      "gravita": "HIGH",
+      "discordante": false,
+      "pareri": [
+        {
+          "reviewer": "reviewer-contratto-api",
+          "id": "API-5",
+          "difetto": "importo-serializzato-male",
+          "gravita": "HIGH",
+          "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+          "riga": 68,
+          "problema": "`fee` non è portata a scala 2 e `fromBalance` viene restituito dall'oggetto in memoria. Con `amount` 10.05 e saldo 1000.00 la response riporta 989.93995, mentre la colonna `balance` è DECIMAL(19,2).",
+          "conseguenza": "Il client riceve un saldo con frazioni di centesimo, diverso da quello salvato e che leggerà in seguito. Un parser a due decimali fallisce o arrotonda per conto suo.",
+          "correzione_proposta": "Calcolare `fee` in `BigDecimal` con `setScale(2, RoundingMode...)` secondo la regola di arrotondamento stabilita, prima di calcolare `total`, così che response e database coincidano."
+        }
+      ],
+      "segnalato_anche_da": []
+    }
+  ],
+  "fuori_perimetro_scoperti": [
+    {
+      "segnalato_da": "reviewer-movimenti",
+      "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+      "riga": 33,
+      "reviewer_competente": "reviewer-sicurezza",
+      "nota": "Nel service e nel controller non si vede una verifica che il conto di origine appartenga all'utente autenticato.",
+      "perche": "reviewer-sicurezza non ha un rilievo su quel punto"
+    },
+    {
+      "segnalato_da": "reviewer-movimenti",
+      "file": "src/main/java/com/lipari/bank/movement/MovementController.java",
+      "riga": 26,
+      "reviewer_competente": "reviewer-contratto-api",
+      "nota": "L'elenco dei movimenti restituisce direttamente l'entity `Movement`.",
+      "perche": "reviewer-contratto-api non ha un rilievo su quel punto"
+    },
+    {
+      "segnalato_da": "reviewer-compliance-importi",
+      "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+      "riga": 41,
+      "reviewer_competente": "reviewer-movimenti",
+      "nota": "Saldo letto, controllato e aggiornato senza lock.",
+      "perche": "reviewer-movimenti non ha un rilievo su quel punto"
+    },
+    {
+      "segnalato_da": "reviewer-compliance-importi",
+      "file": "src/main/java/com/lipari/bank/movement/MovementService.java",
+      "riga": 32,
+      "reviewer_competente": "reviewer-sicurezza",
+      "nota": "Non si verifica che il conto di partenza appartenga all'utente autenticato.",
+      "perche": "reviewer-sicurezza non ha un rilievo su quel punto"
+    }
+  ]
+}
