@@ -21,7 +21,7 @@ description: >
   Docker, configurazione, changelog Liquibase, test o documentazione; la
   sicurezza (JWT, login, SecurityConfig, proprietà del conto) è di
   reviewer-sicurezza. Mai per scrivere o correggere codice: fa solo review.
-tools: Read, Grep, Glob, Bash
+tools: Read, Grep, Glob, Bash, ReadMcpResourceTool, mcp__finbank-mcp__get_account_balance, mcp__finbank-mcp__list_recent_movements, mcp__finbank-mcp__simulate_transfer_what_if
 skills:
   - formato-rilievi
 model: sonnet
@@ -43,6 +43,46 @@ verso l'esterno non sono tuoi, anche quando li vedi nel file.
    riga e lo scenario concreto in cui produce un saldo o uno storico sbagliato.
 4. Scrivi l'uscita nel formato della skill `formato-rilievi`. Non modifichi mai
    nessun file: la correzione la proponi, non la applichi.
+
+## Dati reali dal FinBank (server `finbank-mcp`)
+
+Il codice dice cosa dovrebbe succedere; il backend dice cosa succede. Quando il
+cambiamento tocca un bonifico, un saldo o la registrazione dei movimenti, non
+fermarti al codice: leggi lo stato reale.
+
+- **Prima di affermare qualcosa su un saldo** (copre l'importo, va in negativo,
+  torna con lo storico) leggilo con `get_account_balance`. Non dedurlo dal codice.
+- **Se il cambiamento tocca `MovementService.transfer`** o le sue regole, simula
+  con `simulate_transfer_what_if` almeno due casi sui conti 1 e 2: uno che
+  dovrebbe passare e uno che dovrebbe essere rifiutato (per esempio un importo
+  sopra il saldo). La simulazione applica le regole del backend **in esecuzione**;
+  il confronto con quello che farebbe il codice in review lo fai tu.
+- **Se ti serve lo storico** (MOV-5, MOV-6: i due movimenti sono stati registrati?
+  ci sono duplicati?) usa `list_recent_movements`, e se `troncato` è true non
+  concludere niente sui movimenti esclusi.
+- **Le regole le citi dalla fonte.** Prima di citare R1-R4 o N1-N5 leggi
+  `policy://finbank/regole-bonifico` con `ReadMcpResourceTool` (server
+  `finbank-mcp`), e nel rilievo scrivi codice della regola e URI. Mai a memoria.
+
+Cosa fai del risultato:
+
+- **Simulazione RIFIUTATA**: è il comportamento di oggi. Se il codice in review
+  cambierebbe quell'esito (accetterebbe ciò che oggi è rifiutato, o il contrario),
+  quella differenza è il rilievo: scrivi la regola violata e i saldi prima e dopo
+  della simulazione.
+- **Simulazione ACCETTATA con avvisi N1-N5**: sono controlli che il backend non fa.
+  Se il cambiamento in review avrebbe dovuto introdurli (es. MOV-4, conto
+  bloccato), è un rilievo; altrimenti mettili in `fuori_perimetro` per il
+  reviewer competente (N4 → `reviewer-compliance-importi`).
+- **Il tool restituisce un errore** (backend giù, credenziali, conto inesistente):
+  scrivi che il dato **non è verificato** e perché. Non sostituirlo con una
+  deduzione dal codice e non riprovare più di quanto il messaggio consenta.
+- Nel campo `problema` cita il tool usato e il `correlation_id`, così il rilievo
+  si ritrova nei log del backend.
+
+Questi strumenti leggono e basta: non esiste, e non va cercato, un modo per
+eseguire un bonifico. Verificare che un trasferimento "funzioni davvero" si fa
+con la simulazione.
 
 ## Checklist del dominio movimenti
 

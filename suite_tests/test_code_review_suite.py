@@ -69,6 +69,7 @@ NORMALE = {
 def repo(tmp_path: Path) -> Path:
     shutil.copytree(RADICE / ".claude", tmp_path / ".claude",
                     ignore=shutil.ignore_patterns("logs"))
+    shutil.copy(RADICE / ".mcp.json", tmp_path / ".mcp.json")
     for f in (SVC, CTRL):
         (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(RADICE / f, tmp_path / f)
@@ -175,7 +176,7 @@ def test_il_presidio_non_blocca_la_consegna_del_json(repo):
 def test_opzioni_passate_all_agente(repo):
     lancia(repo, scenari())
     for nome, opt in fake_sdk.OPZIONI_VISTE.items():
-        assert set(opt.tools) <= {"Read", "Grep", "Glob", "Bash"}, nome
+        assert set(opt.tools) <= {"Read", "Grep", "Glob", "Bash", "ReadMcpResourceTool"}, nome
         assert "Bash" not in opt.allowed_tools                      # Bash passa sempre dal presidio
         assert {"Edit", "Write", "MultiEdit"} <= set(opt.disallowed_tools)
         assert opt.permission_mode == "dontAsk" and opt.max_turns and opt.max_budget_usd
@@ -183,6 +184,36 @@ def test_opzioni_passate_all_agente(repo):
     assert "policy-aml-importi" not in fake_sdk.OPZIONI_VISTE["reviewer-movimenti"].system_prompt
     assert "Policy AML" in fake_sdk.OPZIONI_VISTE["reviewer-compliance-importi"].system_prompt
     assert "Formato dei rilievi" in fake_sdk.OPZIONI_VISTE["reviewer-sicurezza"].system_prompt
+
+
+def test_tool_mcp_solo_a_chi_li_dichiara(repo, monkeypatch):
+    # G3: reviewer-movimenti usa finbank-mcp; la configurazione arriva da .mcp.json, variabili espanse
+    monkeypatch.setenv("FINBANK_USERNAME", "alice")
+    monkeypatch.delenv("FINBANK_BACKEND_URL", raising=False)
+    lancia(repo, scenari())
+    mov = fake_sdk.OPZIONI_VISTE["reviewer-movimenti"]
+    srv = mov.mcp_servers["finbank-mcp"]
+    assert srv["args"] == ["finbank-mcp/server.py"]
+    assert srv["env"]["FINBANK_USERNAME"] == "alice" and srv["env"]["FINBANK_BACKEND_URL"] == "http://localhost:8080"
+    assert "mcp__finbank-mcp__simulate_transfer_what_if" in mov.allowed_tools
+    assert not any(t.startswith("mcp__") for t in mov.tools)
+    assert fake_sdk.OPZIONI_VISTE["reviewer-contratto-api"].mcp_servers == {}
+    comp = fake_sdk.OPZIONI_VISTE["reviewer-compliance-importi"]          # legge la policy dalla resource
+    assert "finbank-mcp" in comp.mcp_servers and "ReadMcpResourceTool" in comp.tools
+    assert not any(t.startswith("mcp__") for t in comp.allowed_tools)    # ma non chiama i tool
+    assert not any(t.startswith("mcp__") for t in fake_sdk.OPZIONI_VISTE["reviewer-sicurezza"].allowed_tools)
+
+
+def test_tool_mcp_senza_mcp_json_non_parte(repo):
+    (repo / ".mcp.json").unlink()
+    assert _non_parte(repo)
+
+
+def test_tool_mcp_di_un_altro_server_non_ammesso(repo):
+    p = repo / ".claude/agents/reviewer-movimenti.md"
+    p.write_text(p.read_text(encoding="utf-8").replace("ReadMcpResourceTool,", "ReadMcpResourceTool, mcp__altro__paga,"),
+                 encoding="utf-8")
+    assert _non_parte(repo)
 
 
 def test_diff_come_pr(repo):

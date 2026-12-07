@@ -6,6 +6,16 @@ Il bootcamp **non insegna Spring e non ti chiede di scrivere Java**. Questo prog
 
 Se arrivi dal Bootcamp Microservizi del catalogo Lipari e hai il tuo LipariBank Multi-Service, usa quello: è più ricco e va benissimo. Questo serve a chi arriva senza un progetto banking in mano, e nessuna giornata dà per scontato che tu abbia l'uno o l'altro.
 
+### Il lavoro del bootcamp, per fase
+
+| Fase | Giornata | Cosa | Dove |
+|---|---|---|---|
+| FASE 1 | Giorno 1 | Tre reviewer con perimetri disgiunti, skill del formato e della policy AML, presidio e log degli hook | «FASE 1 — Claude Code Assets» |
+| FASE 2 | Giorno 2 | `reviewer-sicurezza` e la Code Review Suite: quattro reviewer in parallelo, tetti, costo, consolidamento | «FASE 2 — Code Review Suite» |
+| FASE 3 | Giorno 3 | `finbank-mcp`: il LipariBank esposto agli agenti in sola lettura, collegato ai reviewer | «FASE 3 — MCP Server» |
+
+La tassonomia completa degli asset è in fondo, in «Tassonomia degli asset del bootcamp».
+
 ---
 
 ## Farlo partire
@@ -110,7 +120,7 @@ Per la stessa ragione, se lo riusi fuori dal bootcamp trattalo come codice da re
 
 ---
 
-## Claude Code Assets
+## FASE 1 — Claude Code Assets
 
 Tre reviewer con perimetri disgiunti, una skill del formato condivisa, una skill
 con la policy AML, un hook che impedisce ai reviewer di scrivere e uno che traccia
@@ -235,7 +245,7 @@ lanciare da PowerShell o da Git Bash, indifferentemente.
 
 ---
 
-## Code Review Suite
+## FASE 2 — Code Review Suite
 
 Un solo comando avvia i quattro reviewer **in parallelo** sulla stessa PR, li tiene dentro tetti di token, durata e spesa, unisce i doppioni e produce un solo report: in Markdown per chi legge, in JSON per il cancello sul merge.
 
@@ -361,3 +371,137 @@ i due reviewer hanno proseguito con i comandi consentiti (`.claude/logs/routing.
 **Prima run** (`suite-20261205-124136-94d868`, report in `reviews/`): due reviewer su quattro sono risultati falliti, con "nessun oggetto JSON nell'uscita". La causa era il presidio che bloccava `StructuredOutput` (vedi "Dove può rompersi"). L'ho lasciata nel repository come prova del guasto trovato guardando una run.
 
 **Tetti ricalibrati** su questa run, a circa 3 volte il consumo, e impostati come default: 1.000.000 token, 1,50 USD, 300 s. La durata è arrotondata per eccesso rispetto a 3 × 52,6 s per le PR più grandi di questa.
+
+---
+
+## FASE 3 — MCP Server
+
+La compliance chiede due cose che un prompt migliore non può dare: **leggere lo stato reale** dei conti prima di approvare un cambiamento sui movimenti, e **citare il regolamento dalla fonte**, non a memoria. `finbank-mcp` dà entrambe ai reviewer, senza dare a nessuno il potere di muovere denaro.
+
+### Le decisioni
+
+**Tool o resource.** Diventa **tool** ciò che il modello deve chiedere quando serve, con parametri e un risultato che cambia: saldo e movimenti di un conto, simulazione di un bonifico. Diventa **resource** ciò che è un testo di riferimento senza parametri, da leggere e citare: la policy AML e le regole del bonifico. Un testo da citare come tool sarebbe un'invocazione che il modello può saltare; un saldo come resource sarebbe un dato fermo al momento in cui qualcuno l'ha letto.
+
+**Un tool che muove denaro? No.** Un agente sbaglia anche in buona fede (il reviewer che "verifica che il trasferimento funzioni"), si può manipolare con un testo che legge, e un bonifico non si annulla. Nessuna conferma nel prompt rende sicuro un tool che esiste. Al committente che insiste propongo di separare la preparazione dall'esecuzione: l'agente prepara la disposizione e la verifica con la simulazione, il titolare la approva con la sua autenticazione forte (quattro occhi per le operazioni interne), e il backend la esegue con i suoi controlli. Il modello non ha mai in mano lo strumento che sposta il denaro.
+
+**Perché il server è in Python e non nel backend Spring.** Il LipariBank resta intatto, il server si sviluppa e si collauda senza ricompilare il backend, ed è un client come un altro: si procura le sue credenziali e passa dagli stessi controlli di chiunque.
+
+### Cosa espone
+
+| Primitiva | Nome | Cosa fa | Perché così |
+|---|---|---|---|
+| Tool | `get_account_balance(account_id)` | Saldo, valuta e stato di un conto, letti adesso | Solo i campi che servono a giudicare un saldo: niente IBAN, cliente, date di creazione |
+| Tool | `list_recent_movements(account_id, limit=10)` | I movimenti più recenti, **al massimo 50** | Il backend li restituisce tutti: il tetto lo mette il server e lo dichiara (`limite_applicato`, `troncato`). Esclusa la descrizione libera, che contiene dati personali |
+| Tool | `simulate_transfer_what_if(richiesta)` | Cosa farebbe il backend con un bonifico: esito, regola, saldi prima e dopo, avvisi | Applica R1-R4 del backend in esecuzione ai saldi reali. Verso il backend partono solo GET |
+| Resource | `policy://aml/importi` | La policy antiriciclaggio sugli importi | Letta dallo stesso file della skill `policy-aml-importi`: una copia sola |
+| Resource | `policy://finbank/regole-bonifico` | Regole R1-R4, effetti E1-E2, controlli assenti N1-N5, con il riferimento al codice | È ciò che la simulazione applica, e ciò che il reviewer cita |
+| Prompt | `review_cambiamento_movimenti(oggetto)` | La richiesta di review nella forma della compliance | Stato reale prima delle affermazioni, regole citate dall'URI |
+
+Tutti e tre i tool sono annotati `readOnlyHint: true`, `destructiveHint: false`. Le docstring hanno le quattro parti del gemello (*Usalo quando*, *NON usarlo per*, *Args*, *Returns*), e i vincoli stanno nello schema: `account_id > 0`; `amount` decimale positivo con al massimo 2 decimali; origine diversa dalla destinazione in un modello Pydantic, così il modello vede il vincolo prima di chiamare e, se lo viola, riceve un errore che nomina il campo.
+
+### Come regge i presidi
+
+| Il sistema non deve… | Come lo garantisce il server | Test |
+|---|---|---|
+| muovere denaro, per nessun percorso | Nessun tool di scrittura; il client HTTP fa solo GET e il login | la simulazione lascia saldi e richieste invariati, zero POST |
+| restituire liste intere | `min(limit, 50)` lato server, dichiarato nella risposta | `limit=500` → 50, `troncato: true`, nota |
+| inventare quando il backend non risponde | Timeout di 5 s, un solo nuovo tentativo sulle letture, poi un errore che dice cosa è successo, che nessun dato è stato letto e cosa fare | backend spento, lento, in 500, JSON rotto, campi mancanti |
+| esporre più campi del necessario | Modelli di uscita espliciti, non il JSON del backend | nessun `iban`, `customerId`, `description` |
+
+Due fallimenti silenziosi del backend, fermati nel server:
+- `GET /api/movements?accountId=99` risponde `[]` anche se il conto 99 non esiste. Il tool controlla prima che il conto esista: "conto inesistente" e "conto senza movimenti" non sono la stessa risposta.
+- La policy AML va a capo a metà frase. Il primo parser delle soglie non la leggeva e l'avviso N4 spariva senza errori: l'ha scoperto un test, ed è stato corretto normalizzando gli spazi.
+
+### Come si avvia e come si verifica
+
+```powershell
+pip install fastmcp httpx pytest
+$env:FINBANK_USERNAME = "alice"; $env:FINBANK_PASSWORD = "alice123"   # in locale; vedi "Identità"
+python finbank-mcp/server.py            # resta in attesa senza stampare: ascolta su stdio
+npx @modelcontextprotocol/inspector python finbank-mcp/server.py      # verifica isolata
+python finbank-mcp/tests/ispeziona.py   # tools/list, resources/list, prompts/list chiesti al server
+python -m pytest -q finbank-mcp/tests   # 37 test, il server gira su stdio contro un LipariBank finto via HTTP
+```
+
+I test non importano il server: lo avviano come processo figlio e gli parlano solo in JSON-RPC (`tests/mcp_stdio.py`), come Claude Code. Per questo valgono con qualunque versione di `fastmcp`, e un `print()` su stdout, che romperebbe il protocollo, li fa fallire. Il backend finto (`tests/fake_liparibank.py`) riproduce quello che fa il backend vero secondo il codice Java: JWT con scadenza, 403 senza token, saldi come numeri decimali, `[]` per i movimenti di un conto inesistente.
+
+### Autenticazione e identità
+
+Il server è un client del LipariBank come un altro. Fa login su `/api/auth/login` alla **prima chiamata**, non all'avvio, così un backend spento non gli impedisce di partire e dichiarare i suoi tool. Tiene il token in memoria e lo rinnova un minuto prima della scadenza (legge `exp` dal JWT). Su un 401 o 403 rifà il login una sola volta, poi si ferma con un errore. Le credenziali arrivano da `FINBANK_USERNAME` e `FINBANK_PASSWORD`: mai nel codice, mai in `.mcp.json`, dove ci sono solo i riferimenti `${…}`. La protezione del backend non è stata disattivata.
+
+**Con quale identità**, che è la domanda della compliance: "chi ha chiesto quel saldo?".
+- **Oggi, in locale:** il seed ha solo `alice` e `bob`, quindi il server legge **come uno dei due clienti**. È il caso peggiore per l'audit: nel backend una lettura del reviewer non si distingue da una di Alice. Il primo passo è un'**utenza di servizio dedicata** (`svc-finbank-mcp`, con un changeset Liquibase): non l'ho aggiunta perché il backend oggi resta intoccato.
+- **Il filo per l'audit c'è già:** ogni richiesta porta un `X-Correlation-Id` (`finbank-mcp-…`) che il backend scrive nei suoi log e che il server scrive in `.claude/logs/finbank-mcp.log` accanto al tool chiamato. L'hook del Giorno 1 registra in `routing.log` quale **agente** ha chiamato quale tool. Dalla riga del backend si risale al tool, all'agente e alla sessione.
+- **L'identità dell'utente finale** su stdio, in locale, non arriva al server. Propagarla richiede il server remoto (HTTP) con OAuth, scambio del token dell'utente (on-behalf-of) e un backend che controlli la proprietà del conto. **Oggi il backend non la controlla** (SEC-1 della suite G2): qualunque utente autenticato legge qualunque conto, e il server lo eredita: con l'utenza di Alice legge anche il conto di Bob.
+
+### Il collegamento
+
+- **`.mcp.json`** nella radice registra `finbank-mcp` (scope di progetto, committato): `python finbank-mcp/server.py`, con URL e credenziali dalle variabili d'ambiente.
+- **`reviewer-movimenti`** ha in allowlist i tre tool (`mcp__finbank-mcp__…`) e `ReadMcpResourceTool`. Il suo prompt ha una sezione nuova, *Dati reali dal FinBank*, che dice quando leggere invece di dedurre (affermazioni su un saldo, cambiamenti su `transfer`, storico) e cosa fare del risultato: una simulazione RIFIUTATA è il comportamento di oggi, e se il codice in review lo cambierebbe quella differenza è il rilievo; un errore del tool si scrive come "non verificato", non si sostituisce con una deduzione.
+- **`reviewer-compliance-importi`** ha `ReadMcpResourceTool` e cita le soglie da `policy://aml/importi`, con URI e numero del punto.
+- **`log-routing.py`** registra in `routing.log` ogni chiamata a `finbank-mcp`, con l'agente che la fa (`MCP agent=reviewer-movimenti tool=…`). È la prova dello Step 4, più forte di un rilievo che cita un saldo, che il modello potrebbe aver dedotto.
+- **La suite del Giorno 2** accetta i tool di `finbank-mcp` (e solo di quel server) e passa all'SDK la configurazione presa da `.mcp.json`. Chi non li dichiara non riceve il server.
+
+### Esempio di esecuzione
+
+*Da compilare con la run reale: il backend, Claude Code e il modello girano sulla tua macchina.*
+
+1. Avvia il backend come in «Farlo partire», poi in un altro terminale imposta `FINBANK_USERNAME` e `FINBANK_PASSWORD` e apri `claude` nella radice (al primo avvio approva il server di progetto `finbank-mcp`).
+2. "Quali strumenti MCP hai?" → devono comparire i tre tool. Screenshot.
+3. "Qual è il saldo del conto 1?" → confronta con `SELECT balance FROM account WHERE id = 1`.
+4. "Cosa succederebbe spostando 100 € dal conto 1 al conto 2?" → saldi prima e dopo; poi rileggi il saldo: invariato.
+5. "Fai la review di `git diff main...feature/commissione-bonifico`" (o il prompt `/mcp__finbank-mcp__review_cambiamento_movimenti`).
+6. Incolla qui le righe `MCP agent=reviewer-movimenti …` di `.claude/logs/routing.log` e le righe corrispondenti di `.claude/logs/finbank-mcp.log` (stesso `correlation-id`):
+
+```
+(righe di routing.log)
+(righe di finbank-mcp.log)
+```
+
+### Cosa ho cambiato nello starter di Gino, e perché
+
+| Cosa c'era | Cosa c'è ora | Perché non reggeva |
+|---|---|---|
+| `execute_transfer`, "l'ho provato una volta… i soldi si sono mossi davvero" | Tolto. Al suo posto `simulate_transfer_what_if`, in sola lettura | Un agente con quel tool sposta denaro vero, e "conferma prima" scritto nel prompt non lo impedisce. In più mandava `sourceAccountId`/`targetAccountId` dove il backend vuole `fromAccountId`/`toAccountId`: su questo backend, anche autenticato, avrebbe ricevuto un 400 |
+| `get_balance(id: int)`, docstring "Get balance." | `get_account_balance(account_id)`, docstring in quattro parti | "Dall'assistente non parte da solo": senza un *quando* il modello non sa che il tool è la risposta a "quanto c'è sul conto" |
+| `return response.json()` | Modelli di uscita con i soli campi utili | Restituiva l'entity intera: IBAN, id del cliente, date |
+| Nessuna autenticazione | Login, token in memoria, rinnovo, nuovo login su 401/403 | Qui sono pubblici solo login e actuator: ogni chiamata di Gino avrebbe preso un 403. Se nelle sue prove "il saldo torna", la protezione del suo backend era spenta |
+| Nessun timeout, nessun controllo dello status | Timeout, un nuovo tentativo sulle letture, errori espliciti per ogni guasto | Un 404 o un 500 diventavano un JSON da presentare come risultato |
+| `run.sh`: `--transport streamable-http --host 0.0.0.0` | Rimosso. Avvio su stdio da `.mcp.json` | Chiunque raggiungesse il portatile leggeva i saldi senza credenziali. Un server in rete è un altro progetto (autenticazione, TLS, isolamento) |
+| `BASE_URL` scritto nel codice | `FINBANK_BACKEND_URL` | Ogni ambiente ha il suo backend |
+| Nessuna resource ("le policy si leggono dal repository") | Due resource; la policy AML dalla stessa fonte della skill | La compliance vuole la citazione dalla fonte. Da una resource la lettura passa dal server ed è tracciata |
+| "Tipi larghi, così non danno errore" (`amount: float`) | `Decimal` positivo a 2 decimali, `account_id > 0`, modello Pydantic | Senza vincoli l'errore non sparisce: arriva dopo, come risultato sbagliato. Un `float` sul denaro perde centesimi |
+| Nessun tool per i movimenti | `list_recent_movements` con tetto | Serve per MOV-5 e MOV-6; il backend li restituisce tutti |
+| `fastmcp>=2.0.0` | `>=2.10` | Servono output strutturato e annotazioni dei tool |
+
+### Domanda di design: "esponiamolo come SaaS multi-tenant"
+
+Direzione promettente, ma non è un cambio di configurazione: è un prodotto diverso, con tre problemi da risolvere prima. **Isolamento:** ogni chiamata deve portare il token del tenant e dell'utente, e il server deve validarlo e filtrare. Oggi il backend non controlla nemmeno la proprietà del conto fra due clienti della stessa banca, quindi la base non c'è. **Audit:** ogni invocazione registrata con tenant, utente e correlation id, conservata secondo le regole di ciascun cliente. Con sola lettura e simulazione non ci sono effetti fra tenant, ed è un motivo in più per non aggiungerli. **Versioni:** clienti diversi vorranno tool diversi: versioni semantiche ed endpoint `/mcp/v1` e `/mcp/v2` che convivono. A questo si aggiungono trasporto HTTP con TLS e OAuth, quote per tenant e residenza dei dati. Sono mesi di lavoro di un team, e conviene solo con abbastanza clienti da ripagarli. Prima di un SaaS proporrei un server per cliente, installato nel suo perimetro.
+
+---
+
+## Tassonomia degli asset del bootcamp
+
+| Asset | Tipo | File | Quando si attiva | Tool MCP usati |
+|---|---|---|---|---|
+| `reviewer-movimenti` (G1) | Subagent | `.claude/agents/reviewer-movimenti.md` | Cambiamento che tocca lo stato dei conti e i movimenti | `get_account_balance`, `list_recent_movements`, `simulate_transfer_what_if`, resource `policy://finbank/regole-bonifico` |
+| `reviewer-compliance-importi` (G1) | Subagent | `.claude/agents/reviewer-compliance-importi.md` | Cambiamento che tocca un importo | resource `policy://aml/importi` |
+| `reviewer-contratto-api` (G1) | Subagent | `.claude/agents/reviewer-contratto-api.md` | Ciò che il LipariBank espone all'esterno | nessuno |
+| `reviewer-sicurezza` (G2) | Subagent | `.claude/agents/reviewer-sicurezza.md` | Autenticazione, autorizzazione, segreti, log | nessuno |
+| `formato-rilievi` (G1) | Skill | `.claude/skills/formato-rilievi/SKILL.md` | Ogni review, per la forma dell'uscita | nessuno |
+| `/review-pr` (G3) | Skill invocata a mano | `.claude/skills/review-pr/SKILL.md` | Manuale: `/review-pr main...feature/x` | (lancia la suite) |
+| `code_review_suite.py` (G2) | Orchestratore SDK | radice del repository | Da riga di comando | (passa `finbank-mcp` ai reviewer che lo dichiarano) |
+| `finbank-mcp` (G3) | Server MCP | `finbank-mcp/` | Registrato in `.mcp.json` | (espone i tool) |
+
+Otto asset in quattro categorie. Li sostengono la skill `policy-aml-importi` (G1, la fonte della resource AML) e gli hook di `.claude/settings.json`: il presidio che impedisce ai reviewer di scrivere e il log del routing e delle chiamate MCP. `/review-pr` non esisteva nei giorni precedenti: l'ho aggiunto oggi, ed è un comando sottile sopra la suite.
+
+### Self-assessment
+
+- [x] `finbank-mcp/server.py` funziona via stdio (test `test_stdout_e_solo_protocollo…`, e tutti i 37 test lo avviano così)
+- [ ] MCP Inspector verifica 3 tool, 2 resource e 1 prompt *(da fare sulla tua macchina; `ispeziona.py` mostra lo stesso elenco)*
+- [ ] Claude Code carica `finbank-mcp` e invoca i tool *(passi 2-4 dell'esempio)*
+- [ ] Il subagent del G1 chiama i tool MCP durante una review *(passo 6, con le righe di `routing.log`)*
+- [ ] Mock Interview sostenuto, con feedback scritto
+- [ ] Roadmap dei prossimi 30 giorni scritta
+- [ ] Repository pushato con tag `v1.0-mcp` *(il tag c'è; il remote va configurato)*
+- [x] README completo, FASE 1 → 3, con la tassonomia degli asset

@@ -31,6 +31,7 @@ prova 2 "input illeggibile (fail-closed)"            'non json'
 
 echo "--- deve LASCIAR PASSARE (0)"
 prova 0 "reviewer legge un file"                     "{\"agent_type\":\"reviewer-movimenti\",\"tool_name\":\"Read\",\"tool_input\":{$F}}"
+prova 0 "reviewer simula un bonifico (G3, MCP)"     '{"agent_type":"reviewer-movimenti","tool_name":"mcp__finbank-mcp__simulate_transfer_what_if","tool_input":{"richiesta":{"from_account_id":1,"to_account_id":2,"amount":"100"}}}'
 prova 0 "reviewer git diff main...HEAD"              '{"agent_type":"reviewer-movimenti","tool_name":"Bash","tool_input":{"command":"git diff main...HEAD -- src/"}}'
 prova 0 "reviewer git diff da PowerShell"           '{"agent_type":"reviewer-movimenti","tool_name":"PowerShell","tool_input":{"command":"git diff main...HEAD"}}'
 prova 0 "reviewer git log -n 5"                      '{"agent_type":"reviewer-contratto-api","tool_name":"Bash","tool_input":{"command":"git log -n 5 --oneline"}}'

@@ -2,8 +2,10 @@
 """Run trace del routing: quale subagent parte, su quale richiesta, e quando finisce.
 
 Sostituisce log-tool.py di Gino. Registra solo la delega ai subagent
-(PreToolUse su Task/Agent) e il loro inizio e fine (SubagentStart/SubagentStop),
-non ogni lettura di file. Scrive in .claude/logs/routing.log dentro il progetto
+(PreToolUse su Task/Agent), il loro inizio e fine (SubagentStart/SubagentStop) e,
+dal Giorno 3, le chiamate al server finbank-mcp (tool mcp__finbank-mcp__* e
+letture di resource) con l'agente che le fa: è la prova che un reviewer ha letto
+un dato reale invece di dedurlo. Non registra ogni lettura di file. Scrive in .claude/logs/routing.log dentro il progetto
 (ignorato da git) e tronca i testi: nel log non finiscono contenuti di file.
 
 Non blocca mai la sessione: qualunque errore finisce in exit 0.
@@ -24,7 +26,13 @@ def main() -> None:
     evento = json.load(sys.stdin)
     nome_evento = evento.get("hook_event_name", "")
 
-    if nome_evento == "PreToolUse":
+    strumento = evento.get("tool_name", "")
+    if nome_evento == "PreToolUse" and (strumento.startswith("mcp__finbank-mcp__")
+                                        or strumento in ("ReadMcpResourceTool", "ListMcpResourcesTool")):
+        inp = evento.get("tool_input") or {}
+        chi = evento.get("agent_type") or "sessione-principale"
+        riga = f"MCP agent={chi} tool={strumento} argomenti={corto(json.dumps(inp, ensure_ascii=False))}"
+    elif nome_evento == "PreToolUse":
         inp = evento.get("tool_input") or {}
         riga = (f"DELEGA subagent={inp.get('subagent_type', '?')} "
                 f"descrizione={corto(inp.get('description'), 80)!r} "

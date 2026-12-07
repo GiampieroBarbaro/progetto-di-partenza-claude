@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "finbank-mcp": {
+      "type": "stdio",
+      "command": "python",
+      "args": ["finbank-mcp/server.py"],
+      "env": {
+        "FINBANK_BACKEND_URL": "${FINBANK_BACKEND_URL:-http://localhost:8080}",
+        "FINBANK_USERNAME": "${FINBANK_USERNAME}",
+        "FINBANK_PASSWORD": "${FINBANK_PASSWORD}"
+      }
+    }
+  }
+}

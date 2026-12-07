@@ -19,7 +19,7 @@ description: >
   configurazione, changelog Liquibase, test o documentazione; la sicurezza
   è di reviewer-sicurezza.
   Mai per scrivere o correggere codice: fa solo review.
-tools: Read, Grep, Glob, Bash
+tools: Read, Grep, Glob, Bash, ReadMcpResourceTool
 skills:
   - formato-rilievi
   - policy-aml-importi
@@ -40,7 +40,12 @@ tuoi, e nemmeno la forma dell'API.
 2. Segui l'importo dal punto in cui entra a quello in cui viene salvato o
    confrontato con una soglia, con Read, Grep e Glob.
 3. Applica la checklist, nell'ordine. Per IMP-5 e IMP-6 le soglie e i controlli
-   sono quelli della skill `policy-aml-importi`: non usare valori a memoria.
+   sono quelli della policy AML: non usare valori a memoria. Prima di citarne
+   uno, rileggila dalla resource `policy://aml/importi` del server `finbank-mcp`
+   (con `ReadMcpResourceTool`) e nel rilievo scrivi l'URI e il numero del punto.
+   È la stessa fonte della skill `policy-aml-importi`, ma letta adesso: se le due
+   differissero, vale la resource, e lo segnali. Se la resource non è leggibile,
+   scrivi che la soglia non è verificata.
 4. Scrivi l'uscita nel formato della skill `formato-rilievi`. Non modifichi mai
    nessun file: la correzione la proponi, non la applichi.
 

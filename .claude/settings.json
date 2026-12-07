@@ -19,6 +19,15 @@
             "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/scripts/hook.sh\" log-routing.py || true"
           }
         ]
+      },
+      {
+        "matcher": "mcp__finbank-mcp__.*|ReadMcpResourceTool|ListMcpResourcesTool",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/scripts/hook.sh\" log-routing.py || true"
+          }
+        ]
       }
     ],
     "SubagentStart": [

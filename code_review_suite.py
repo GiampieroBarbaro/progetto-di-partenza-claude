@@ -57,7 +57,11 @@ RANGO = {g: i for i, g in enumerate(GRAVITA)}
 BLOCCANTI = {"CRITICAL", "HIGH"}
 
 # Bash è ammesso solo perché il presidio lo riduce a git diff/log/show/blame.
-TOOL_CONSENTITI = {"Read", "Grep", "Glob", "Bash"}
+# Dal G3: la lettura delle resource MCP e i tool di finbank-mcp, che è in sola lettura per costruzione
+# (nessun tool scrive: lo verificano i test in finbank-mcp/tests).
+TOOL_CONSENTITI = {"Read", "Grep", "Glob", "Bash", "ReadMcpResourceTool", "ListMcpResourcesTool"}
+SERVER_MCP_SOLA_LETTURA = "finbank-mcp"
+PREFISSO_MCP = f"mcp__{SERVER_MCP_SOLA_LETTURA}__"
 # Con output_format il CLI fa consegnare il JSON chiamando questo strumento: non legge
 # né scrive file, e senza di lui l'agente ripiega sulla prosa e l'uscita non si interpreta.
 TOOL_USCITA = "StructuredOutput"
@@ -304,7 +308,7 @@ def carica_reviewer(repo: Path, nomi: list[str]) -> list[Reviewer]:
             raise ErroreAvvio(f"reviewer mancante: {f}")
         meta, corpo = leggi_markdown(f)
         tools = come_lista(meta.get("tools"))
-        extra = set(tools) - TOOL_CONSENTITI
+        extra = {t for t in tools if t not in TOOL_CONSENTITI and not t.startswith(PREFISSO_MCP)}
         if extra or not tools:
             raise ErroreAvvio(f"{nome}: strumenti non ammessi per un reviewer: {sorted(extra) or 'nessuno dichiarato'}. "
                               f"Un reviewer non modifica quello che recensisce.")
@@ -320,6 +324,34 @@ def carica_reviewer(repo: Path, nomi: list[str]) -> list[Reviewer]:
         reviewers.append(Reviewer(nome=nome, prompt="\n\n".join([corpo, *testi]), tools=tools,
                                   model=meta.get("model")))
     return reviewers
+
+
+def usa_mcp(rev: Reviewer) -> bool:
+    """Gli serve il server: ne chiama i tool o ne legge le resource (le policy)."""
+    return any(t.startswith(PREFISSO_MCP) or t in ("ReadMcpResourceTool", "ListMcpResourcesTool") for t in rev.tools)
+
+
+def carica_mcp(repo: Path, reviewers: list[Reviewer]) -> dict:
+    """La configurazione di finbank-mcp, presa da .mcp.json come la prende Claude Code (con le
+    variabili ${VAR} e ${VAR:-default}). Serve solo se un reviewer dichiara i suoi tool."""
+    if not any(usa_mcp(r) for r in reviewers):
+        return {}
+    path = repo / ".mcp.json"
+    try:
+        config = json.loads(path.read_text(encoding="utf-8"))["mcpServers"][SERVER_MCP_SOLA_LETTURA]
+    except (OSError, ValueError, KeyError):
+        raise ErroreAvvio(f"un reviewer usa i tool di {SERVER_MCP_SOLA_LETTURA}, ma {path} non lo dichiara") from None
+
+    def espandi(v):
+        if isinstance(v, str):
+            return re.sub(r"\$\{([A-Za-z0-9_]+)(?::-([^}]*))?\}", lambda m: os.environ.get(m[1], m[2] or ""), v)
+        if isinstance(v, list):
+            return [espandi(x) for x in v]
+        if isinstance(v, dict):
+            return {k: espandi(x) for k, x in v.items()}
+        return v
+
+    return {SERVER_MCP_SOLA_LETTURA: espandi(config)}
 
 
 def presidio(nome: str, tools: list[str], guardia):
@@ -431,7 +463,7 @@ def costruisci_prompt(rev: Reviewer, target: str, diff: str | None) -> str:
 
 
 async def esegui(rev: Reviewer, target: str, diff: str | None, repo: Path, budget: Budget,
-                 esito: Esito, max_turni: int, t0: float, guardia) -> Esito:
+                 esito: Esito, max_turni: int, t0: float, guardia, mcp_servers: dict | None = None) -> Esito:
     """Un reviewer. Cade da solo (esito fallito) tranne quando sfora un tetto della run:
     in quel caso l'eccezione risale e l'orchestratore ferma anche gli altri."""
     esito.inizio = time.monotonic() - t0
@@ -444,9 +476,11 @@ async def esegui(rev: Reviewer, target: str, diff: str | None, repo: Path, budge
             options=ClaudeAgentOptions(
                 cwd=str(repo),
                 system_prompt=rev.prompt,
-                tools=rev.tools,                 # gli unici strumenti che esistono per lui
-                # Bash passa sempre dal presidio; StructuredOutput è il canale dell'uscita
+                tools=[t for t in rev.tools if not t.startswith("mcp__")],   # strumenti integrati che esistono per lui
+                # Bash passa sempre dal presidio; StructuredOutput è il canale dell'uscita;
+                # i tool MCP del suo .md sono approvati qui (gli altri del server non lo sono)
                 allowed_tools=[t for t in rev.tools if t != "Bash"] + [TOOL_USCITA],
+                mcp_servers=(mcp_servers or {}) if usa_mcp(rev) else {},
                 disallowed_tools=TOOL_VIETATI,
                 permission_mode="dontAsk",       # quello che non è consentito è negato, senza chiedere
                 hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[presidio(rev.nome, rev.tools, guardia)])]},
@@ -499,10 +533,11 @@ async def esegui(rev: Reviewer, target: str, diff: str | None, repo: Path, budge
 
 
 async def esegui_tutti(reviewers: list[Reviewer], target: str, diff: str | None, repo: Path,
-                       budget: Budget, max_turni: int, t0: float, guardia) -> list[Esito]:
+                       budget: Budget, max_turni: int, t0: float, guardia,
+                       mcp_servers: dict | None = None) -> list[Esito]:
     esiti = {r.nome: Esito(reviewer=r.nome) for r in reviewers}
-    tasks = [asyncio.create_task(esegui(r, target, diff, repo, budget, esiti[r.nome], max_turni, t0, guardia),
-                                 name=r.nome) for r in reviewers]
+    tasks = [asyncio.create_task(esegui(r, target, diff, repo, budget, esiti[r.nome], max_turni, t0, guardia,
+                                        mcp_servers), name=r.nome) for r in reviewers]
     # Si torna appena un tetto salta (FIRST_EXCEPTION) o alla scadenza della durata.
     _, in_corsa = await asyncio.wait(tasks, timeout=budget.max_secondi,
                                      return_when=asyncio.FIRST_EXCEPTION)
@@ -783,6 +818,7 @@ async def main(argv: list[str] | None = None) -> int:
             raise ErroreAvvio(f"il target '{a.target}' non esiste sotto {repo}: cartella sbagliata?")
         guardia = carica_guardia(repo)
         reviewers = carica_reviewer(repo, [n.strip() for n in a.reviewers.split(",") if n.strip()])
+        mcp_servers = carica_mcp(repo, reviewers)
     except ErroreAvvio as exc:
         log.error("run non avviata: %s", exc)
         return 2
@@ -792,7 +828,8 @@ async def main(argv: list[str] | None = None) -> int:
     avvio = datetime.now().astimezone()
     t0 = time.monotonic()
     budget = Budget(a.max_token, a.max_usd, a.max_secondi, t0)
-    esiti = await esegui_tutti(reviewers, a.target or ".", a.diff, repo, budget, a.max_turni, t0, guardia)
+    esiti = await esegui_tutti(reviewers, a.target or ".", a.diff, repo, budget, a.max_turni, t0, guardia,
+                               mcp_servers)
     durata = time.monotonic() - t0
 
     tutti = [r for e in esiti for r in e.rilievi]
