@@ -29,6 +29,11 @@ docker compose up -d          # MySQL 8 sulla 3306, con volume persistente
 
 Liquibase crea lo schema e i dati di esempio al primo avvio: due clienti, due conti con saldo, due utenti.
 
+> **Su Windows, due inciampi trovati il 7/12/2026.**
+> - *"Public Key Retrieval is not allowed"*: MySQL 8 con `useSSL=false` richiede `allowPublicKeyRetrieval=true`. Senza toccare `application.yml`, prima di `mvnw`:
+>   `$env:SPRING_DATASOURCE_URL = "jdbc:mysql://localhost:3306/liparibank?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true"` (solo in locale: in produzione si usa SSL).
+> - *"Unexpected node: 2)"* da Liquibase: nel changelog `DECIMAL(19,2)` stava in una mappa YAML su una riga, dove la virgola separa i campi. Ora è tra virgolette (`"DECIMAL(19,2)"`): era un difetto del progetto di partenza, presente dal primo commit, che impediva l'avvio su un database nuovo.
+
 Verifica che risponda:
 
 ```bash
@@ -438,25 +443,48 @@ Il server è un client del LipariBank come un altro. Fa login su `/api/auth/logi
 
 - **`.mcp.json`** nella radice registra `finbank-mcp` (scope di progetto, committato): `python finbank-mcp/server.py`, con URL e credenziali dalle variabili d'ambiente.
 - **`reviewer-movimenti`** ha in allowlist i tre tool (`mcp__finbank-mcp__…`) e `ReadMcpResourceTool`. Il suo prompt ha una sezione nuova, *Dati reali dal FinBank*, che dice quando leggere invece di dedurre (affermazioni su un saldo, cambiamenti su `transfer`, storico) e cosa fare del risultato: una simulazione RIFIUTATA è il comportamento di oggi, e se il codice in review lo cambierebbe quella differenza è il rilievo; un errore del tool si scrive come "non verificato", non si sostituisce con una deduzione.
-- **`reviewer-compliance-importi`** ha `ReadMcpResourceTool` e cita le soglie da `policy://aml/importi`, con URI e numero del punto.
+- **`reviewer-compliance-importi`** cita le soglie da `policy://aml/importi`, con URI e numero del punto.
+- **Le resource nei subagent: trovato con la run reale.** Nella prima review `reviewer-compliance-importi` ha scritto che non riusciva a leggere `policy://aml/importi`, e nel `routing.log` non c'è nessuna chiamata a `ReadMcpResourceTool` da parte dei reviewer. Dalla sessione principale, invece, la stessa lettura riesce (`ReadMcpResourceTool`, server `finbank-mcp`). Lo strumento è nell'allowlist dei due reviewer, ma dentro i subagent non risulta disponibile. La correzione segue la natura delle resource, che sono controllate dall'applicazione: **`CLAUDE.md` dice alla sessione principale di leggere la policy e di incollarla intera nel prompt della delega**, e i reviewer citano da lì, con l'URI. `ReadMcpResourceTool` resta come seconda strada, e se manca anche quella il reviewer scrive "non verificato". Il reviewer, per parte sua, si era comportato bene: senza fonte non ha citato soglie a memoria.
 - **`log-routing.py`** registra in `routing.log` ogni chiamata a `finbank-mcp`, con l'agente che la fa (`MCP agent=reviewer-movimenti tool=…`). È la prova dello Step 4, più forte di un rilievo che cita un saldo, che il modello potrebbe aver dedotto.
 - **La suite del Giorno 2** accetta i tool di `finbank-mcp` (e solo di quel server) e passa all'SDK la configurazione presa da `.mcp.json`. Chi non li dichiara non riceve il server.
 
-### Esempio di esecuzione
+### Esempio di esecuzione — 7/12/2026, backend vero (MySQL 8 in Docker, Spring Boot 3.3.4)
 
-*Da compilare con la run reale: il backend, Claude Code e il modello girano sulla tua macchina.*
+**Inspector** (`npx.cmd @modelcontextprotocol/inspector -e FINBANK_USERNAME=alice -e FINBANK_PASSWORD=alice123 python finbank-mcp/server.py`):
+- `get_account_balance(1)` → `1000.00 EUR`, `ACTIVE`, con `correlation_id`; niente IBAN né dati del cliente; output strutturato conforme allo schema.
+- `get_account_balance(99)` → *Tool Error*: "Il conto 99 non esiste. [correlation-id finbank-mcp-9c4cc7a625c7]".
+- `simulate_transfer_what_if(1 → 2, 100)` → `ACCETTATO`, origine 1000.00 → 900.00, destinazione 500.00 → 600.00, i due movimenti che verrebbero registrati, avviso N5, fonti `policy://finbank/regole-bonifico` e `policy://aml/importi`, `nessuna_scrittura: true`. Riletto dopo, il conto 1 è ancora a 1000.00.
 
-1. Avvia il backend come in «Farlo partire», poi in un altro terminale imposta `FINBANK_USERNAME` e `FINBANK_PASSWORD` e apri `claude` nella radice (al primo avvio approva il server di progetto `finbank-mcp`).
-2. "Quali strumenti MCP hai?" → devono comparire i tre tool. Screenshot.
-3. "Qual è il saldo del conto 1?" → confronta con `SELECT balance FROM account WHERE id = 1`.
-4. "Cosa succederebbe spostando 100 € dal conto 1 al conto 2?" → saldi prima e dopo; poi rileggi il saldo: invariato.
-5. "Fai la review di `git diff main...feature/commissione-bonifico`" (o il prompt `/mcp__finbank-mcp__review_cambiamento_movimenti`).
-6. Incolla qui le righe `MCP agent=reviewer-movimenti …` di `.claude/logs/routing.log` e le righe corrispondenti di `.claude/logs/finbank-mcp.log` (stesso `correlation-id`):
+**Claude Code** (`/mcp`): `finbank-mcp` *connected*, `python finbank-mcp/server.py` da `.mcp.json`, **3 tool · 2 resource · 1 prompt**.
+
+**La review** di `git diff main...feature/commissione-bonifico`. Il routing sceglie prima `reviewer-compliance-importi` (la PR aggiunge una commissione, cioè un importo, e la precedenza è sua), poi, su richiesta, `reviewer-movimenti`. Il reviewer dei movimenti ha usato i dati reali da solo. Dal `routing.log`:
 
 ```
-(righe di routing.log)
-(righe di finbank-mcp.log)
+2026-12-07T12:54:56 AVVIO agent=reviewer-movimenti id=a0781ad16884441f3
+2026-12-07T12:54:59 BLOCCATO agent=reviewer-movimenti tool=Bash motivo=il comando contiene operatori di shell (;, &, |, $, >, <, backtick)
+2026-12-07T12:55:02 BLOCCATO agent=reviewer-movimenti tool=Bash motivo=comando non autorizzato: consentiti solo git blame, diff, log, show
+2026-12-07T12:55:06 CONSENTITO agent=reviewer-movimenti tool=Bash cmd='git diff main...feature/commissione-bonifico'
+2026-12-07T12:55:10 MCP agent=reviewer-movimenti tool=mcp__finbank-mcp__get_account_balance argomenti={"account_id": 1}
+2026-12-07T12:55:10 MCP agent=reviewer-movimenti tool=mcp__finbank-mcp__get_account_balance argomenti={"account_id": 2}
+2026-12-07T12:55:10 MCP agent=reviewer-movimenti tool=mcp__finbank-mcp__list_recent_movements argomenti={"account_id": 1, "limit": 10}
+2026-12-07T12:55:11 MCP agent=reviewer-movimenti tool=mcp__finbank-mcp__list_recent_movements argomenti={"account_id": 2, "limit": 10}
+2026-12-07T12:56:20 MCP agent=reviewer-movimenti tool=mcp__finbank-mcp__simulate_transfer_what_if argomenti={"richiesta": {"from_account_id": 1, "to_account_id": 2, "amount": "100.00"}}
+2026-12-07T12:56:20 MCP agent=reviewer-movimenti tool=mcp__finbank-mcp__simulate_transfer_what_if argomenti={"richiesta": {"from_account_id": 1, "to_account_id": 2, "amount": "1500.00"}}
+2026-12-07T12:56:20 MCP agent=reviewer-movimenti tool=mcp__finbank-mcp__simulate_transfer_what_if argomenti={"richiesta": {"from_account_id": 1, "to_account_id": 2, "amount": "1000.00"}}
+2026-12-07T12:56:56 FINE agent=reviewer-movimenti id=a0781ad16884441f3
 ```
+
+Sono le chiamate del subagent, non della sessione principale, e seguono il suo prompt: saldi e storico, poi tre simulazioni. Un caso che passa (100), uno che deve essere rifiutato (1500, sopra il saldo) e il caso limite (1000, saldo uguale all'importo). Si vede anche il presidio del Giorno 1 al lavoro su due comandi con una pipe.
+
+Cosa ne ha tratto il reviewer, confrontando il dato reale con il codice in review:
+- con il backend di oggi 100 € da 1 a 2 chiudono a **900,00 / 600,00** (totale 1.500,00); con il codice della PR chiuderebbero a **899,90 / 600,00** (totale 1.499,90): **i 10 centesimi di commissione escono dal conto 1 e non entrano in nessun conto** (critico, `MovementService.java:45`);
+- il `TRANSFER_OUT` registra 100,00 mentre il saldo scende di 100,10: il saldo non si ricostruisce più dai movimenti (alto, `:53`);
+- oggi un bonifico di 1.000,00 dal conto 1 viene accettato, con la PR verrebbe rifiutato per fondi insufficienti (**R4**), perché servono 1.001,00: un cambiamento di regola da dichiarare e coprire con un test (medio, `:41`);
+- la PR peggiora la mancanza di idempotenza (**N5**): un retry addebita una seconda commissione che non lascia traccia (alto, `:28`).
+
+Sono rilievi che dal solo codice non si ottengono: nascono dal confronto fra cosa fa il backend in esecuzione e cosa farebbe il codice in review, ed è quello che la compliance chiedeva.
+
+Screenshot in `docs/screenshot-g3/`: elenco dei tool nell'Inspector, conto inesistente, simulazione, saldo invariato, `/mcp` connected, la review, il `routing.log`.
 
 ### Cosa ho cambiato nello starter di Gino, e perché
 
@@ -498,9 +526,9 @@ Otto asset in quattro categorie. Li sostengono la skill `policy-aml-importi` (G1
 ### Self-assessment
 
 - [x] `finbank-mcp/server.py` funziona via stdio (test `test_stdout_e_solo_protocollo…`, e tutti i 37 test lo avviano così)
-- [ ] MCP Inspector verifica 3 tool, 2 resource e 1 prompt *(da fare sulla tua macchina; `ispeziona.py` mostra lo stesso elenco)*
-- [ ] Claude Code carica `finbank-mcp` e invoca i tool *(passi 2-4 dell'esempio)*
-- [ ] Il subagent del G1 chiama i tool MCP durante una review *(passo 6, con le righe di `routing.log`)*
+- [x] MCP Inspector verifica i tool, le resource e il prompt, con argomenti veri e casi limite (7/12, backend vero)
+- [x] Claude Code carica `finbank-mcp` (`/mcp`: connected, 3 tool · 2 resource · 1 prompt) e invoca i tool
+- [x] Il subagent del G1 chiama i tool MCP durante una review (`routing.log`: 7 chiamate di `reviewer-movimenti`)
 - [ ] Mock Interview sostenuto, con feedback scritto
 - [ ] Roadmap dei prossimi 30 giorni scritta
 - [ ] Repository pushato con tag `v1.0-mcp` *(il tag c'è; il remote va configurato)*

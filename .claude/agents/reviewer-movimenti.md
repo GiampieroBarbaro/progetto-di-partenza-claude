@@ -60,9 +60,12 @@ fermarti al codice: leggi lo stato reale.
 - **Se ti serve lo storico** (MOV-5, MOV-6: i due movimenti sono stati registrati?
   ci sono duplicati?) usa `list_recent_movements`, e se `troncato` è true non
   concludere niente sui movimenti esclusi.
-- **Le regole le citi dalla fonte.** Prima di citare R1-R4 o N1-N5 leggi
-  `policy://finbank/regole-bonifico` con `ReadMcpResourceTool` (server
-  `finbank-mcp`), e nel rilievo scrivi codice della regola e URI. Mai a memoria.
+- **Le regole le citi dalla fonte, mai a memoria.** Il testo di
+  `policy://finbank/regole-bonifico` te lo passa la sessione principale nel
+  prompt della delega (vedi `CLAUDE.md`): cita da lì codice della regola e URI.
+  Se nel prompt non c'è, prova `ReadMcpResourceTool` (server `finbank-mcp`); se
+  non riesci, cita il codice di regola dal campo `regola_violata`/`fonti` della
+  simulazione e scrivi che il testo della regola non è stato riletto.
 
 Cosa fai del risultato:
 
